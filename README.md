@@ -1,2 +1,35 @@
-# es-lite-android
-无广告的开源 Android 文件管理器，功能对齐 ES 文件浏览器
+# ES Lite for Android
+
+完全无广告的开源文件管理器，目标是在功能上尽量还原 ES 文件浏览器，同时保持干净、无推送、无隐私收集。
+
+> 当前版本：**v0.1.0**（脚手架版本）。文件管理功能将在后续版本逐步加入。
+
+## 功能规划路线
+
+- v0.1.0 脚手架 + CI 自动构建（当前）
+- v0.2.0 核心文件浏览
+- v0.3.0 文件操作（复制/剪切/删除/重命名/搜索）
+- v0.4.0 文件分类与预览
+- v0.5.0 工具箱（压缩/收藏/清理）
+- v0.6.0 应用管理
+- v0.7.0 网络存储
+- v0.8.0 Root 与高级功能
+- v1.0.0 正式版
+
+## 构建
+
+```bash
+./gradlew assembleDebug
+# APK: app/build/outputs/apk/debug/
+```
+
+Push 或打 tag 会触发 GitHub Actions 自动构建并发布 APK。
+
+## 文档
+
+- [版本号规则](VERSIONING.md)
+- [开发约定](CONTRIBUTING.md)
+
+## License
+
+MIT
