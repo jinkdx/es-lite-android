@@ -49,6 +49,21 @@ fun FileBrowserScreen(
     var nameInput by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // 预览 / 编辑屏作为覆盖层
+    state.previewPath?.let { path ->
+        ImagePreviewScreen(path = path, onClose = { vm.closePreview() })
+        return
+    }
+    state.editor?.let { editor ->
+        TextEditorScreen(
+            state = editor,
+            onContentChange = { vm.updateEditorContent(it) },
+            onSave = { vm.saveEditor() },
+            onClose = { vm.closeEditor() },
+        )
+        return
+    }
+
     // 一次性消息 → Snackbar
     LaunchedEffect(state.message?.id) {
         state.message?.let { msg ->
@@ -89,6 +104,7 @@ fun FileBrowserScreen(
                         when {
                             state.selectionMode -> vm.clearSelection()
                             state.isSearching -> vm.stopSearch()
+                            state.categoryMode != null -> vm.exitCategory()
                             canGoUp -> vm.navigateUp()
                         }
                     }) {
@@ -159,6 +175,17 @@ fun FileBrowserScreen(
                                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null) },
                                     onClick = { vm.showNewFileDialog(); showOverflowMenu = false },
                                 )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("显示隐藏文件") },
+                                    leadingIcon = {
+                                        Checkbox(
+                                            checked = state.showHidden,
+                                            onCheckedChange = null,
+                                        )
+                                    },
+                                    onClick = { vm.toggleShowHidden(); showOverflowMenu = false },
+                                )
                             }
                         }
                     }
@@ -185,8 +212,19 @@ fun FileBrowserScreen(
                     onSearch = { vm.performSearch(searchText) },
                     onClear = { searchText = ""; vm.performSearch("") },
                 )
+            } else if (state.categoryMode != null) {
+                CategoryBar(
+                    current = state.categoryMode!!,
+                    onSelect = { vm.enterCategory(it) },
+                    onExit = { vm.exitCategory() },
+                )
             } else {
                 BreadcrumbBar(breadcrumbs = breadcrumbs, onNavigate = { vm.navigate(it) })
+                CategoryBar(
+                    current = null,
+                    onSelect = { vm.enterCategory(it) },
+                    onExit = {},
+                )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -383,9 +421,13 @@ private fun FileRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (item.isDirectory) "文件夹" else "${formatSize(item.size)} · ${formatDate(item.lastModified)}",
+                buildString {
+                    if (item.isHidden) append("隐藏 · ")
+                    if (item.isDirectory) append("文件夹")
+                    else append("${formatSize(item.size)} · ${formatDate(item.lastModified)}")
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (item.isHidden) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }
@@ -501,6 +543,46 @@ private fun HandleDialog(
             )
         }
         null -> {}
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryBar(
+    current: FileCategory?,
+    onSelect: (FileCategory) -> Unit,
+    onExit: () -> Unit,
+) {
+    val categories = listOf(
+        FileCategory.IMAGE to "图片",
+        FileCategory.VIDEO to "视频",
+        FileCategory.AUDIO to "音乐",
+        FileCategory.DOCUMENT to "文档",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = current == null,
+            onClick = onExit,
+            label = { Text("全部文件") },
+            leadingIcon = {
+                Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+        )
+        Spacer(Modifier.width(6.dp))
+        categories.forEach { (cat, label) ->
+            FilterChip(
+                selected = current == cat,
+                onClick = { onSelect(cat) },
+                label = { Text(label) },
+            )
+            Spacer(Modifier.width(6.dp))
+        }
     }
 }
 

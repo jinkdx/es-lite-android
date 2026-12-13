@@ -23,12 +23,36 @@ class FileRepository {
 
     fun exists(path: String): Boolean = File(path).exists()
 
-    /** 列出目录下所有条目，目录在前，按指定字段排序 */
-    fun list(path: String, sortBy: SortBy, ascending: Boolean): List<FileItem> {
+    /** 列出目录下所有条目，目录在前，按指定字段排序；showHidden=false 时过滤点开头的隐藏文件 */
+    fun list(path: String, sortBy: SortBy, ascending: Boolean, showHidden: Boolean = false): List<FileItem> {
         val dir = File(path)
-        val files = dir.listFiles()?.map { FileItem.from(it) } ?: emptyList()
+        var files = dir.listFiles()?.map { FileItem.from(it) } ?: emptyList()
+        if (!showHidden) files = files.filterNot { it.isHidden }
         val cmp = comparatorFor(sortBy, ascending)
         return files.sortedWith(compareBy<FileItem> { !it.isDirectory }.then(cmp))
+    }
+
+    /** 按分类递归聚合内部存储中的所有文件（如所有图片），上限 500 条 */
+    fun listByCategory(
+        category: FileCategory,
+        sortBy: SortBy,
+        ascending: Boolean,
+        showHidden: Boolean = false,
+    ): List<FileItem> {
+        val result = mutableListOf<FileItem>()
+        fun walk(dir: File) {
+            if (result.size >= 500) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                if (result.size >= 500) return
+                if (!showHidden && child.name.startsWith(".")) continue
+                val item = FileItem.from(child)
+                if (item.category == category) result += item
+                if (child.isDirectory) walk(child)
+            }
+        }
+        walk(storageRoot())
+        return result.sortedWith(comparatorFor(sortBy, ascending))
     }
 
     private fun comparatorFor(sortBy: SortBy, ascending: Boolean): Comparator<FileItem> {
@@ -161,7 +185,7 @@ class FileRepository {
     }
 
     /** 递归搜索文件名（不区分大小写），限制返回 500 条 */
-    fun search(keyword: String, startPath: String): OpResult<List<FileItem>> = runCatchingIO {
+    fun search(keyword: String, startPath: String, showHidden: Boolean = false): OpResult<List<FileItem>> = runCatchingIO {
         if (keyword.isBlank()) return@runCatchingIO emptyList()
         val q = keyword.trim().lowercase()
         val result = mutableListOf<FileItem>()
@@ -170,12 +194,23 @@ class FileRepository {
             val children = dir.listFiles() ?: return
             for (child in children) {
                 if (result.size >= 500) return
+                if (!showHidden && child.name.startsWith(".")) continue
                 if (child.name.lowercase().contains(q)) result += FileItem.from(child)
                 if (child.isDirectory) walk(child)
             }
         }
         walk(File(startPath))
         result
+    }
+
+    /** 读取文本文件内容 */
+    fun readText(path: String): OpResult<String> = runCatchingIO {
+        File(path).readText(Charsets.UTF_8)
+    }
+
+    /** 写入文本内容 */
+    fun writeText(path: String, content: String): OpResult<Unit> = runCatchingIO {
+        File(path).writeText(content, Charsets.UTF_8)
     }
 
     // ------------------------------------------------------------------

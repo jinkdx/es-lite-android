@@ -40,12 +40,22 @@ data class FileItem(
             }
         }
 
+    /** 是否隐藏文件（以 . 开头） */
+    val isHidden: Boolean get() = name.startsWith(".")
+
+    /** 是否可用内置文本编辑器打开 */
+    val isTextEditable: Boolean get() = !isDirectory && extension in TEXT_EXTS
+
     companion object {
         val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic")
         val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm")
         val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "wma")
         val DOC_EXTS = setOf("txt", "md", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv")
         val ARCHIVE_EXTS = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+        val TEXT_EXTS = setOf(
+            "txt", "md", "json", "xml", "yaml", "yml", "ini", "cfg", "conf", "properties",
+            "java", "kt", "kts", "py", "js", "ts", "html", "htm", "css", "sh", "bat", "log", "csv"
+        )
 
         fun from(file: File) = FileItem(
             name = file.name,

@@ -1,7 +1,9 @@
 package com.eslite.android.ui.browser
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.eslite.android.data.FileCategory
 import com.eslite.android.data.FileItem
 import com.eslite.android.data.FileRepository
 import com.eslite.android.data.OpResult
@@ -31,6 +33,16 @@ sealed class ConfirmDialog {
     data object NewFile : ConfirmDialog()
 }
 
+/** 文本编辑器状态 */
+data class EditorState(
+    val path: String,
+    val content: String,
+    val original: String,
+    val isLoading: Boolean = false,
+) {
+    val isDirty: Boolean get() = content != original
+}
+
 data class FileBrowserUiState(
     val currentPath: String = "",
     val items: List<FileItem> = emptyList(),
@@ -39,29 +51,45 @@ data class FileBrowserUiState(
     val viewMode: ViewMode = ViewMode.LIST,
     val isLoading: Boolean = false,
     val error: String? = null,
-    // v0.3.0 新增
+    // 选择 / 剪贴板
     val selectionMode: Boolean = false,
     val selected: Set<String> = emptySet(),
     val clipboard: Clipboard? = null,
+    // 搜索 / 分类
     val isSearching: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<FileItem> = emptyList(),
+    val categoryMode: FileCategory? = null,
+    // 隐藏文件
+    val showHidden: Boolean = false,
+    // 预览 / 编辑
+    val previewPath: String? = null,
+    val editor: EditorState? = null,
+    // 对话框 / 消息
     val confirmDialog: ConfirmDialog? = null,
     val message: UiMessage? = null,
 )
 
-class FileBrowserViewModel : ViewModel() {
+class FileBrowserViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = FileRepository()
+    private val prefs = application.getSharedPreferences("eslite_settings", Application.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(FileBrowserUiState())
     val uiState: StateFlow<FileBrowserUiState> = _uiState.asStateFlow()
 
     init {
+        _uiState.value = _uiState.value.copy(
+            showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
+        )
         navigate(repo.defaultPath())
     }
 
+    companion object {
+        private const val KEY_SHOW_HIDDEN = "show_hidden"
+    }
+
     // ------------------------------------------------------------------
-    // 导航与浏览（沿用 v0.2.0）
+    // 导航与浏览
     // ------------------------------------------------------------------
 
     fun navigate(path: String) {
@@ -73,8 +101,9 @@ class FileBrowserViewModel : ViewModel() {
             isSearching = false,
             searchQuery = "",
             searchResults = emptyList(),
+            categoryMode = null,
         )
-        load()
+        loadItems()
     }
 
     fun navigateUp() {
@@ -88,37 +117,84 @@ class FileBrowserViewModel : ViewModel() {
 
     fun setSortBy(sortBy: SortBy) {
         _uiState.value = _uiState.value.copy(sortBy = sortBy)
-        if (_uiState.value.isSearching) performSearch(_uiState.value.searchQuery) else load()
+        reloadCurrentView()
     }
 
     fun toggleSortDirection() {
         _uiState.value = _uiState.value.copy(ascending = !_uiState.value.ascending)
-        if (_uiState.value.isSearching) performSearch(_uiState.value.searchQuery) else load()
+        reloadCurrentView()
     }
 
     fun setViewMode(mode: ViewMode) {
         _uiState.value = _uiState.value.copy(viewMode = mode)
     }
 
-    fun refresh() = load()
+    fun refresh() = reloadCurrentView()
 
-    private fun load() {
+    private fun reloadCurrentView() {
+        when {
+            _uiState.value.isSearching -> performSearch(_uiState.value.searchQuery)
+            _uiState.value.categoryMode != null -> loadItems()
+            else -> loadItems()
+        }
+    }
+
+    /** 根据当前模式（普通目录 / 分类）加载 items */
+    private fun loadItems() {
         viewModelScope.launch {
             val state = _uiState.value
             _uiState.value = state.copy(isLoading = true, error = null)
             val result = withContext(Dispatchers.IO) {
-                runCatching { repo.list(state.currentPath, state.sortBy, state.ascending) }
+                runCatching {
+                    val cat = state.categoryMode
+                    if (cat != null) {
+                        repo.listByCategory(cat, state.sortBy, state.ascending, state.showHidden)
+                    } else {
+                        repo.list(state.currentPath, state.sortBy, state.ascending, state.showHidden)
+                    }
+                }
             }
             result.onSuccess { list ->
                 _uiState.value = _uiState.value.copy(items = list, isLoading = false)
             }.onFailure { e ->
                 _uiState.value = _uiState.value.copy(
-                    items = emptyList(),
-                    isLoading = false,
-                    error = e.message ?: "读取目录失败",
+                    items = emptyList(), isLoading = false, error = e.message ?: "读取失败",
                 )
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 隐藏文件开关
+    // ------------------------------------------------------------------
+
+    fun toggleShowHidden() {
+        val next = !_uiState.value.showHidden
+        prefs.edit().putBoolean(KEY_SHOW_HIDDEN, next).apply()
+        _uiState.value = _uiState.value.copy(showHidden = next)
+        reloadCurrentView()
+        notify(if (next) "已显示隐藏文件" else "已隐藏隐藏文件")
+    }
+
+    // ------------------------------------------------------------------
+    // 分类视图
+    // ------------------------------------------------------------------
+
+    fun enterCategory(category: FileCategory) {
+        _uiState.value = _uiState.value.copy(
+            categoryMode = category,
+            isSearching = false,
+            searchQuery = "",
+            searchResults = emptyList(),
+            selectionMode = false,
+            selected = emptySet(),
+        )
+        loadItems()
+    }
+
+    fun exitCategory() {
+        _uiState.value = _uiState.value.copy(categoryMode = null)
+        loadItems()
     }
 
     // ------------------------------------------------------------------
@@ -142,18 +218,21 @@ class FileBrowserViewModel : ViewModel() {
 
     fun selectAll() {
         val s = _uiState.value
-        val paths = (if (s.isSearching) s.searchResults else s.items).map { it.path }.toSet()
-        _uiState.value = s.copy(selected = paths)
+        _uiState.value = s.copy(selected = s.items.map { it.path }.toSet())
     }
 
-    /** 单击行为：选择模式下切换选中，否则打开 */
     fun onItemClick(item: FileItem) {
-        if (_uiState.value.selectionMode) {
+        val s = _uiState.value
+        if (s.selectionMode) {
             toggleSelection(item.path)
-        } else if (item.isDirectory) {
+        } else if (item.isDirectory && s.categoryMode == null) {
             navigate(item.path)
+        } else if (item.category == FileCategory.IMAGE) {
+            openPreview(item.path)
+        } else if (item.isTextEditable) {
+            openEditor(item.path)
         } else {
-            notify("暂不支持预览该文件", isError = false)
+            notify("该文件类型暂不支持预览或编辑")
         }
     }
 
@@ -197,7 +276,7 @@ class FileBrowserViewModel : ViewModel() {
                     val action = if (mode == ClipMode.COPY) "复制" else "移动"
                     notify("${action}完成：${result.data}/$count 项成功")
                     if (mode == ClipMode.MOVE) _uiState.value = _uiState.value.copy(clipboard = null)
-                    load()
+                    loadItems()
                 }
                 is OpResult.Failure -> {
                     _uiState.value = _uiState.value.copy(isLoading = false)
@@ -211,30 +290,19 @@ class FileBrowserViewModel : ViewModel() {
     // 对话框：新建 / 重命名 / 删除
     // ------------------------------------------------------------------
 
-    fun showNewFolderDialog() {
-        _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.NewFolder)
-    }
-
-    fun showNewFileDialog() {
-        _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.NewFile)
-    }
-
+    fun showNewFolderDialog() { _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.NewFolder) }
+    fun showNewFileDialog() { _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.NewFile) }
     fun showRenameDialog(path: String, currentName: String) {
         _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.Rename(path, currentName))
     }
-
     fun showDeleteDialog() {
         val paths = _uiState.value.selected.toList()
         if (paths.isEmpty()) return
         _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.Delete(paths))
     }
-
-    fun dismissDialog() {
-        _uiState.value = _uiState.value.copy(confirmDialog = null)
-    }
+    fun dismissDialog() { _uiState.value = _uiState.value.copy(confirmDialog = null) }
 
     fun createFolder(name: String) = create(name, isFolder = true)
-
     fun createFile(name: String) = create(name, isFolder = false)
 
     private fun create(name: String, isFolder: Boolean) {
@@ -245,7 +313,7 @@ class FileBrowserViewModel : ViewModel() {
             }
             dismissDialog()
             when (result) {
-                is OpResult.Success -> { notify("已创建 $name"); load() }
+                is OpResult.Success -> { notify("已创建 $name"); loadItems() }
                 is OpResult.Failure -> notify(result.message, isError = true)
             }
         }
@@ -256,7 +324,7 @@ class FileBrowserViewModel : ViewModel() {
             val result = withContext(Dispatchers.IO) { repo.rename(path, newName) }
             dismissDialog()
             when (result) {
-                is OpResult.Success -> { notify("已重命名为 $newName"); clearSelection(); load() }
+                is OpResult.Success -> { notify("已重命名为 $newName"); clearSelection(); loadItems() }
                 is OpResult.Failure -> notify(result.message, isError = true)
             }
         }
@@ -268,7 +336,7 @@ class FileBrowserViewModel : ViewModel() {
             val result = withContext(Dispatchers.IO) { repo.deleteAll(paths) }
             _uiState.value = _uiState.value.copy(confirmDialog = null, selectionMode = false, selected = emptySet())
             when (result) {
-                is OpResult.Success -> { notify("已删除 ${result.data}/${paths.size} 项"); load() }
+                is OpResult.Success -> { notify("已删除 ${result.data}/${paths.size} 项"); loadItems() }
                 is OpResult.Failure -> {
                     _uiState.value = _uiState.value.copy(isLoading = false)
                     notify(result.message, isError = true)
@@ -282,7 +350,10 @@ class FileBrowserViewModel : ViewModel() {
     // ------------------------------------------------------------------
 
     fun startSearch() {
-        _uiState.value = _uiState.value.copy(isSearching = true, selectionMode = false, selected = emptySet())
+        _uiState.value = _uiState.value.copy(
+            isSearching = true, categoryMode = null,
+            selectionMode = false, selected = emptySet(),
+        )
     }
 
     fun performSearch(query: String) {
@@ -292,9 +363,10 @@ class FileBrowserViewModel : ViewModel() {
             return
         }
         val path = _uiState.value.currentPath
+        val hidden = _uiState.value.showHidden
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true)
-            val result = withContext(Dispatchers.IO) { repo.search(query, path) }
+            val result = withContext(Dispatchers.IO) { repo.search(query, path, hidden) }
             when (result) {
                 is OpResult.Success -> _uiState.value = _uiState.value.copy(
                     searchResults = result.data, isLoading = false,
@@ -311,6 +383,72 @@ class FileBrowserViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(
             isSearching = false, searchQuery = "", searchResults = emptyList(),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // 图片预览
+    // ------------------------------------------------------------------
+
+    fun openPreview(path: String) {
+        _uiState.value = _uiState.value.copy(previewPath = path)
+    }
+
+    fun closePreview() {
+        _uiState.value = _uiState.value.copy(previewPath = null)
+    }
+
+    // ------------------------------------------------------------------
+    // 文本编辑
+    // ------------------------------------------------------------------
+
+    fun openEditor(path: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                editor = EditorState(path = path, content = "", original = "", isLoading = true),
+            )
+            val result = withContext(Dispatchers.IO) { repo.readText(path) }
+            when (result) {
+                is OpResult.Success -> _uiState.value = _uiState.value.copy(
+                    editor = EditorState(path = path, content = result.data, original = result.data),
+                )
+                is OpResult.Failure -> {
+                    _uiState.value = _uiState.value.copy(editor = null)
+                    notify(result.message, isError = true)
+                }
+            }
+        }
+    }
+
+    fun updateEditorContent(content: String) {
+        _uiState.value.editor?.let { editor ->
+            _uiState.value = _uiState.value.copy(editor = editor.copy(content = content))
+        }
+    }
+
+    fun saveEditor() {
+        val editor = _uiState.value.editor ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.writeText(editor.path, editor.content) }
+            when (result) {
+                is OpResult.Success -> {
+                    notify("已保存")
+                    _uiState.value = _uiState.value.copy(
+                        editor = editor.copy(original = editor.content),
+                        items = _uiState.value.items.map {
+                            if (it.path == editor.path) it.copy(
+                                size = editor.content.toByteArray(Charsets.UTF_8).size.toLong(),
+                                lastModified = System.currentTimeMillis(),
+                            ) else it
+                        },
+                    )
+                }
+                is OpResult.Failure -> notify(result.message, isError = true)
+            }
+        }
+    }
+
+    fun closeEditor() {
+        _uiState.value = _uiState.value.copy(editor = null)
     }
 
     // ------------------------------------------------------------------
