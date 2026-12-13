@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eslite.android.data.FileCategory
+import com.eslite.android.data.FileDetails
 import com.eslite.android.data.FileItem
 import com.eslite.android.data.SortBy
 import com.eslite.android.data.ViewMode
@@ -49,7 +50,7 @@ fun FileBrowserScreen(
     var nameInput by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 预览 / 编辑屏作为覆盖层
+    // 预览 / 编辑 / 垃圾清理屏作为覆盖层
     state.previewPath?.let { path ->
         ImagePreviewScreen(path = path, onClose = { vm.closePreview() })
         return
@@ -61,6 +62,10 @@ fun FileBrowserScreen(
             onSave = { vm.saveEditor() },
             onClose = { vm.closeEditor() },
         )
+        return
+    }
+    if (state.junk.scanning || state.junk.result != null) {
+        JunkCleanScreen(state = state.junk, vm = vm)
         return
     }
 
@@ -89,6 +94,10 @@ fun FileBrowserScreen(
                         Text("已选择 ${state.selected.size} 项")
                     } else if (state.isSearching) {
                         Text("搜索结果")
+                    } else if (state.showFavorites) {
+                        Text("我的收藏")
+                    } else if (state.categoryMode != null) {
+                        Text("分类浏览")
                     } else {
                         Text("ES Lite", style = MaterialTheme.typography.titleLarge)
                     }
@@ -104,6 +113,7 @@ fun FileBrowserScreen(
                         when {
                             state.selectionMode -> vm.clearSelection()
                             state.isSearching -> vm.stopSearch()
+                            state.showFavorites -> vm.closeFavoritesView()
                             state.categoryMode != null -> vm.exitCategory()
                             canGoUp -> vm.navigateUp()
                         }
@@ -132,6 +142,15 @@ fun FileBrowserScreen(
                         if (state.selected.size == 1) {
                             val path = state.selected.first()
                             val name = path.substringAfterLast('/')
+                            IconButton(onClick = { vm.showDetails(path) }) {
+                                Icon(Icons.Filled.Info, contentDescription = "属性")
+                            }
+                            IconButton(onClick = { vm.toggleFavoriteByPath(path) }) {
+                                Icon(
+                                    if (vm.isFavorite(path)) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                    contentDescription = "收藏",
+                                )
+                            }
                             IconButton(onClick = { vm.showRenameDialog(path, name) }) {
                                 Icon(Icons.Filled.Edit, contentDescription = "重命名")
                             }
@@ -185,6 +204,22 @@ fun FileBrowserScreen(
                                         )
                                     },
                                     onClick = { vm.toggleShowHidden(); showOverflowMenu = false },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(if (state.showFavorites) "退出收藏" else "我的收藏") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (state.showFavorites) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { vm.toggleFavoritesView(); showOverflowMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("垃圾清理") },
+                                    leadingIcon = { Icon(Icons.Filled.CleaningServices, contentDescription = null) },
+                                    onClick = { vm.scanJunk(); showOverflowMenu = false },
                                 )
                             }
                         }
@@ -280,6 +315,7 @@ fun FileBrowserScreen(
 
     // 对话框
     HandleDialog(state, vm, nameInput, onNameChange = { nameInput = it })
+    state.details?.let { DetailsDialog(details = it, onClose = { vm.closeDetails() }) }
 }
 
 private fun onViewModeClick(vm: FileBrowserViewModel, current: ViewMode) {
@@ -542,6 +578,17 @@ private fun HandleDialog(
                 dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
             )
         }
+        ConfirmDialog.CleanJunk -> AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("确认清理") },
+            text = { Text("确定删除选中的 ${state.junk.selected.size} 个垃圾文件吗？此操作不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = { vm.cleanSelectedJunk() }) {
+                    Text("清理", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
         null -> {}
     }
 }
@@ -623,4 +670,137 @@ private fun categoryTint(category: FileCategory) = when (category) {
     FileCategory.ARCHIVE -> Color(0xFF6D4C41)
     FileCategory.APK -> Color(0xFF43A047)
     FileCategory.OTHER -> Color(0xFF78909C)
+}
+
+/** 文件属性详情弹窗 */
+@Composable
+private fun DetailsDialog(details: FileDetails, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("文件属性") },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                InfoRow("名称", details.name)
+                InfoRow("类型", when {
+                    details.isDirectory -> "文件夹（${details.childCount} 项）"
+                    else -> details.category.name
+                })
+                if (!details.isDirectory) InfoRow("大小", formatSize(details.size))
+                InfoRow("修改时间", formatDate(details.lastModified))
+                InfoRow("位置", details.parent)
+                InfoRow("权限", buildString {
+                    append(if (details.canRead) "r" else "-")
+                    append(if (details.canWrite) "w" else "-")
+                    append(if (details.canExecute) "x" else "-")
+                })
+                Spacer(Modifier.height(8.dp))
+                Text("完整路径：${details.path}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("关闭") } },
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.3f))
+        Text(value, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(0.7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 垃圾清理界面 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JunkCleanScreen(state: JunkState, vm: FileBrowserViewModel) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("垃圾清理") },
+                navigationIcon = {
+                    IconButton(onClick = { vm.closeJunk() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        when {
+            state.scanning -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text("正在扫描垃圾文件...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            state.result == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("未扫描到垃圾文件")
+            }
+            else -> {
+                val result = state.result!!
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    if (result.items.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.CleaningServices, contentDescription = null,
+                                    modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.height(12.dp))
+                                Text("没有发现垃圾文件", style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("发现 ${result.items.size} 个文件 · ${formatSize(result.totalSize)}")
+                            TextButton(onClick = {
+                                val all = result.items.map { it.path }.toSet()
+                                val allSelected = state.selected.size == all.size
+                                result.items.forEach {
+                                    if ((it.path in state.selected) == allSelected) vm.toggleJunkSelection(it.path)
+                                }
+                            }) {
+                                Text(if (state.selected.size == result.items.size) "取消全选" else "全选")
+                            }
+                        }
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(result.items, key = { it.path }) { item ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { vm.toggleJunkSelection(item.path) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = item.path in state.selected, onCheckedChange = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(formatSize(item.size), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { vm.showCleanJunkDialog() },
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            enabled = state.selected.isNotEmpty(),
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("清理选中 (${state.selected.size})")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

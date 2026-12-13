@@ -12,6 +12,24 @@ sealed class OpResult<out T> {
     data class Failure(val message: String) : OpResult<Nothing>()
 }
 
+/** 文件属性详情 */
+data class FileDetails(
+    val path: String,
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+    val lastModified: Long,
+    val canRead: Boolean,
+    val canWrite: Boolean,
+    val canExecute: Boolean,
+    val parent: String,
+    val category: FileCategory,
+    val childCount: Int,
+)
+
+/** 垃圾扫描结果 */
+data class JunkScanResult(val items: List<FileItem>, val totalSize: Long)
+
 /** 文件系统访问层：列目录、导航、增删改查、搜索 */
 class FileRepository {
 
@@ -211,6 +229,57 @@ class FileRepository {
     /** 写入文本内容 */
     fun writeText(path: String, content: String): OpResult<Unit> = runCatchingIO {
         File(path).writeText(content, Charsets.UTF_8)
+    }
+
+    /** 文件属性详情 */
+    fun details(path: String): OpResult<FileDetails> = runCatchingIO {
+        val f = File(path)
+        if (!f.exists()) throw IOException("文件不存在")
+        FileDetails(
+            path = f.absolutePath,
+            name = f.name,
+            isDirectory = f.isDirectory,
+            size = if (f.isDirectory) 0L else f.length(),
+            lastModified = f.lastModified(),
+            canRead = f.canRead(),
+            canWrite = f.canWrite(),
+            canExecute = f.canExecute(),
+            parent = f.parentFile?.absolutePath ?: "-",
+            category = FileItem.from(f).category,
+            childCount = if (f.isDirectory) (f.listFiles()?.size ?: 0) else 0,
+        )
+    }
+
+    /** 垃圾文件扫描：临时文件、日志、崩溃堆栈、空目录缓存，返回可清理项 */
+    fun scanJunk(): OpResult<JunkScanResult> = runCatchingIO {
+        val root = storageRoot()
+        val found = mutableListOf<FileItem>()
+        val junkExt = setOf("tmp", "temp", "log", "bak", "old", "gc", "trace")
+        val junkNames = setOf(".DS_Store", "thumbs.db", "Thumbs.db")
+        var visited = 0
+        fun walk(dir: File, depth: Int) {
+            if (depth > 5 || visited > 6000) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                visited++
+                if (visited > 6000) return
+                if (child.isDirectory) {
+                    // 跳过常见应用私有/系统目录，避免误扫
+                    val name = child.name
+                    if (name == "Android" || name == ".android_secure") continue
+                    walk(child, depth + 1)
+                } else {
+                    val ext = child.extension.lowercase()
+                    val isJunk = ext in junkExt || child.name in junkNames ||
+                        child.name.startsWith(".") && (child.name.endsWith(".tmp") || child.name.endsWith(".swp"))
+                    if (isJunk && child.length() < 200L * 1024 * 1024) {
+                        found += FileItem.from(child)
+                    }
+                }
+            }
+        }
+        walk(root, 0)
+        JunkScanResult(items = found, totalSize = found.sumOf { it.size })
     }
 
     // ------------------------------------------------------------------

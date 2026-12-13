@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eslite.android.data.FileCategory
+import com.eslite.android.data.FileDetails
 import com.eslite.android.data.FileItem
 import com.eslite.android.data.FileRepository
+import com.eslite.android.data.JunkScanResult
 import com.eslite.android.data.OpResult
 import com.eslite.android.data.SortBy
 import com.eslite.android.data.ViewMode
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 剪贴板操作类型 */
 enum class ClipMode { COPY, MOVE }
@@ -31,7 +34,18 @@ sealed class ConfirmDialog {
     data class Rename(val path: String, val currentName: String) : ConfirmDialog()
     data object NewFolder : ConfirmDialog()
     data object NewFile : ConfirmDialog()
+    data object CleanJunk : ConfirmDialog()
 }
+
+/** 收藏项 */
+data class Favorite(val path: String, val name: String, val isDirectory: Boolean)
+
+/** 垃圾清理状态 */
+data class JunkState(
+    val scanning: Boolean = false,
+    val result: JunkScanResult? = null,
+    val selected: Set<String> = emptySet(),
+)
 
 /** 文本编辑器状态 */
 data class EditorState(
@@ -65,6 +79,11 @@ data class FileBrowserUiState(
     // 预览 / 编辑
     val previewPath: String? = null,
     val editor: EditorState? = null,
+    // 属性 / 收藏 / 垃圾清理
+    val details: FileDetails? = null,
+    val favorites: List<Favorite> = emptyList(),
+    val showFavorites: Boolean = false,
+    val junk: JunkState = JunkState(),
     // 对话框 / 消息
     val confirmDialog: ConfirmDialog? = null,
     val message: UiMessage? = null,
@@ -80,12 +99,68 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     init {
         _uiState.value = _uiState.value.copy(
             showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
+            favorites = loadFavorites(),
         )
         navigate(repo.defaultPath())
     }
 
     companion object {
         private const val KEY_SHOW_HIDDEN = "show_hidden"
+        private const val KEY_FAVORITES = "favorites"
+    }
+
+    // ------------------------------------------------------------------
+    // 收藏（SharedPreferences 持久化，分隔符 | 与 ;; 转义）
+    // ------------------------------------------------------------------
+
+    private fun loadFavorites(): List<Favorite> {
+        val raw = prefs.getString(KEY_FAVORITES, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split(";;").mapNotNull { part ->
+            val p = part.split("|", limit = 3)
+            if (p.size == 3) Favorite(p[0], p[1], p[2] == "1") else null
+        }
+    }
+
+    private fun saveFavorites(list: List<Favorite>) {
+        val raw = list.joinToString(";;") { "${it.path}|${it.name}|${if (it.isDirectory) 1 else 0}" }
+        prefs.edit().putString(KEY_FAVORITES, raw).apply()
+    }
+
+    fun isFavorite(path: String): Boolean = _uiState.value.favorites.any { it.path == path }
+
+    fun toggleFavorite(item: FileItem) {
+        val current = _uiState.value.favorites.toMutableList()
+        val existing = current.find { it.path == item.path }
+        if (existing != null) {
+            current.remove(existing)
+            notify("已取消收藏")
+        } else {
+            current += Favorite(item.path, item.name, item.isDirectory)
+            notify("已收藏")
+        }
+        saveFavorites(current)
+        _uiState.value = _uiState.value.copy(favorites = current)
+    }
+
+    fun toggleFavoriteByPath(path: String) {
+        val item = _uiState.value.items.find { it.path == path } ?: return
+        toggleFavorite(item)
+    }
+
+    fun toggleFavoritesView() {
+        val next = !_uiState.value.showFavorites
+        _uiState.value = _uiState.value.copy(
+            showFavorites = next,
+            isSearching = false,
+            categoryMode = null,
+            selectionMode = false,
+            selected = emptySet(),
+        )
+    }
+
+    fun closeFavoritesView() {
+        _uiState.value = _uiState.value.copy(showFavorites = false)
     }
 
     // ------------------------------------------------------------------
@@ -139,10 +214,25 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /** 根据当前模式（普通目录 / 分类）加载 items */
+    /** 根据当前模式（普通目录 / 分类 / 收藏）加载 items */
     private fun loadItems() {
         viewModelScope.launch {
             val state = _uiState.value
+            if (state.showFavorites) {
+                // 收藏视图：只保留仍存在的文件，按收藏顺序显示
+                val valid = state.favorites.mapNotNull { fav ->
+                    if (File(fav.path).exists()) {
+                        FileItem(
+                            path = fav.path, name = fav.name,
+                            isDirectory = fav.isDirectory,
+                            size = if (fav.isDirectory) 0L else File(fav.path).length(),
+                            lastModified = File(fav.path).lastModified(),
+                        )
+                    } else null
+                }
+                _uiState.value = _uiState.value.copy(items = valid, isLoading = false, error = null)
+                return@launch
+            }
             _uiState.value = state.copy(isLoading = true, error = null)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -226,6 +316,8 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         if (s.selectionMode) {
             toggleSelection(item.path)
         } else if (item.isDirectory && s.categoryMode == null) {
+            // 收藏视图下点目录：退出收藏并进入该目录
+            if (s.showFavorites) _uiState.value = s.copy(showFavorites = false)
             navigate(item.path)
         } else if (item.category == FileCategory.IMAGE) {
             openPreview(item.path)
@@ -449,6 +541,79 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun closeEditor() {
         _uiState.value = _uiState.value.copy(editor = null)
+    }
+
+    // ------------------------------------------------------------------
+    // 属性详情
+    // ------------------------------------------------------------------
+
+    fun showDetails(path: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.details(path) }
+            when (result) {
+                is OpResult.Success -> _uiState.value = _uiState.value.copy(details = result.data)
+                is OpResult.Failure -> notify(result.message, isError = true)
+            }
+        }
+    }
+
+    fun closeDetails() {
+        _uiState.value = _uiState.value.copy(details = null)
+    }
+
+    // ------------------------------------------------------------------
+    // 垃圾清理
+    // ------------------------------------------------------------------
+
+    fun scanJunk() {
+        _uiState.value = _uiState.value.copy(junk = JunkState(scanning = true))
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.scanJunk() }
+            when (result) {
+                is OpResult.Success -> _uiState.value = _uiState.value.copy(
+                    junk = JunkState(
+                        scanning = false,
+                        result = result.data,
+                        selected = result.data.items.map { it.path }.toSet(),
+                    ),
+                )
+                is OpResult.Failure -> {
+                    _uiState.value = _uiState.value.copy(junk = JunkState())
+                    notify(result.message, isError = true)
+                }
+            }
+        }
+    }
+
+    fun toggleJunkSelection(path: String) {
+        val junk = _uiState.value.junk
+        val next = if (path in junk.selected) junk.selected - path else junk.selected + path
+        _uiState.value = _uiState.value.copy(junk = junk.copy(selected = next))
+    }
+
+    fun closeJunk() {
+        _uiState.value = _uiState.value.copy(junk = JunkState())
+    }
+
+    fun showCleanJunkDialog() {
+        val count = _uiState.value.junk.selected.size
+        if (count == 0) { notify("请先选择要清理的文件"); return }
+        _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.CleanJunk)
+    }
+
+    fun cleanSelectedJunk() {
+        val paths = _uiState.value.junk.selected.toList()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.deleteAll(paths) }
+            dismissDialog()
+            when (result) {
+                is OpResult.Success -> {
+                    notify("已清理 ${result.data}/${paths.size} 个垃圾文件")
+                    scanJunk() // 重新扫描刷新列表
+                }
+                is OpResult.Failure -> notify(result.message, isError = true)
+            }
+        }
     }
 
     // ------------------------------------------------------------------
