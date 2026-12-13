@@ -1,46 +1,49 @@
 package com.eslite.android.data
 
+import android.os.Environment
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 
-/** 文件系统访问层：负责列目录、排序、路径导航 */
+/** 文件操作结果 */
+sealed class OpResult<out T> {
+    data class Success<out T>(val data: T) : OpResult<T>()
+    data class Failure(val message: String) : OpResult<Nothing>()
+}
+
+/** 文件系统访问层：列目录、导航、增删改查、搜索 */
 class FileRepository {
 
-    /** 可用的根目录（内部存储根） */
-    fun storageRoot(): File = android.os.Environment.getExternalStorageDirectory()
+    /** 内部存储根 */
+    fun storageRoot(): File = Environment.getExternalStorageDirectory()
 
-    /** 默认起始路径：优先内部存储根 */
+    /** 默认起始路径 */
     fun defaultPath(): String = storageRoot().absolutePath
+
+    fun exists(path: String): Boolean = File(path).exists()
 
     /** 列出目录下所有条目，目录在前，按指定字段排序 */
     fun list(path: String, sortBy: SortBy, ascending: Boolean): List<FileItem> {
         val dir = File(path)
         val files = dir.listFiles()?.map { FileItem.from(it) } ?: emptyList()
-        val comparator = compareBy<FileItem> { !it.isDirectory }.then(
-            when (sortBy) {
-                SortBy.NAME -> compareBy<FileItem> { it.name.lowercase() }
-                SortBy.SIZE -> compareBy<FileItem> { it.size }
-                SortBy.MODIFIED -> compareBy<FileItem> { it.lastModified }
-                SortBy.TYPE -> compareBy<FileItem> { it.category.name }
-            }
-        )
-        val sorted = files.sortedWith(comparator)
-        return if (ascending) sorted else sorted.sortedWith(
-            compareBy<FileItem> { !it.isDirectory }.then(
-                when (sortBy) {
-                    SortBy.NAME -> compareByDescending<FileItem> { it.name.lowercase() }
-                    SortBy.SIZE -> compareByDescending<FileItem> { it.size }
-                    SortBy.MODIFIED -> compareByDescending<FileItem> { it.lastModified }
-                    SortBy.TYPE -> compareByDescending<FileItem> { it.category.name }
-                }
-            )
-        )
+        val cmp = comparatorFor(sortBy, ascending)
+        return files.sortedWith(compareBy<FileItem> { !it.isDirectory }.then(cmp))
     }
 
-    /** 上级路径；到根返回 null */
+    private fun comparatorFor(sortBy: SortBy, ascending: Boolean): Comparator<FileItem> {
+        val base = when (sortBy) {
+            SortBy.NAME -> compareBy<FileItem> { it.name.lowercase() }
+            SortBy.SIZE -> compareBy<FileItem> { it.size }
+            SortBy.MODIFIED -> compareBy<FileItem> { it.lastModified }
+            SortBy.TYPE -> compareBy<FileItem> { it.category.name }
+        }
+        return if (ascending) base else base.reversed()
+    }
+
+    /** 上级路径；到存储根返回 null */
     fun parentOf(path: String): String? {
-        val file = File(path)
-        val parent = file.parentFile ?: return null
-        // 不允许跳到存储根之上
+        val parent = File(path).parentFile ?: return null
         val root = storageRoot().absolutePath
         return if (parent.absolutePath.length < root.length) root else parent.absolutePath
     }
@@ -48,8 +51,7 @@ class FileRepository {
     /** 生成面包屑：从存储根到当前路径 */
     fun breadcrumbs(path: String): List<Pair<String, String>> {
         val root = storageRoot().absolutePath
-        val result = mutableListOf<Pair<String, String>>()
-        result += root to "内部存储"
+        val result = mutableListOf(root to "内部存储")
         if (path == root || !path.startsWith(root)) return result
         val relative = path.removePrefix(root).trimStart(File.separatorChar)
         var acc = root
@@ -60,6 +62,163 @@ class FileRepository {
         return result
     }
 
-    /** 可写检测 */
     fun canWrite(path: String): Boolean = File(path).canWrite()
+
+    // ------------------------------------------------------------------
+    // 增删改
+    // ------------------------------------------------------------------
+
+    /** 新建文件夹，重名时自动加 (2)(3) 后缀，返回最终路径 */
+    fun mkdir(parent: String, name: String): OpResult<String> = runCatchingIO {
+        val dir = File(parent)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("无法访问父目录")
+        val target = uniquePath(File(dir, name))
+        if (!target.mkdir()) throw IOException("创建文件夹失败")
+        target.absolutePath
+    }
+
+    /** 新建空文件 */
+    fun createFile(parent: String, name: String): OpResult<String> = runCatchingIO {
+        val dir = File(parent)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("无法访问父目录")
+        val target = uniquePath(File(dir, name))
+        if (!target.createNewFile()) throw IOException("创建文件失败")
+        target.absolutePath
+    }
+
+    /** 重命名（同目录内） */
+    fun rename(path: String, newName: String): OpResult<String> = runCatchingIO {
+        if (newName.isBlank()) throw IOException("名称不能为空")
+        if (newName.contains(File.separatorChar) || newName.contains('/')) throw IOException("名称不能包含路径分隔符")
+        val src = File(path)
+        val target = File(src.parentFile, newName)
+        if (target.exists()) throw IOException("同名文件已存在")
+        if (!src.renameTo(target)) throw IOException("重命名失败（可能跨存储或权限不足）")
+        target.absolutePath
+    }
+
+    /** 删除文件或目录（目录递归删除） */
+    fun delete(path: String): OpResult<Unit> = runCatchingIO {
+        val file = File(path)
+        when {
+            !file.exists() -> Unit
+            file.isDirectory -> if (!file.deleteRecursively()) throw IOException("删除文件夹失败")
+            else -> if (!file.delete()) throw IOException("删除文件失败")
+        }
+    }
+
+    /** 批量删除，返回成功数量 */
+    fun deleteAll(paths: List<String>): OpResult<Int> = runCatchingIO {
+        var count = 0
+        paths.forEach { path ->
+            val file = File(path)
+            val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
+            if (ok) count++
+        }
+        count
+    }
+
+    /** 复制单个文件或整个目录到目标目录，返回新路径 */
+    fun copy(srcPath: String, destDirPath: String): OpResult<String> = runCatchingIO {
+        val src = File(srcPath)
+        val destDir = File(destDirPath)
+        if (!src.exists()) throw IOException("源不存在")
+        if (!destDir.exists() && !destDir.mkdirs()) throw IOException("目标目录不可访问")
+        if (src.absolutePath == destDir.absolutePath || destDir.absolutePath.startsWith(src.absolutePath + File.separator)) {
+            throw IOException("不能把文件夹复制到它自己内部")
+        }
+        val target = uniquePath(File(destDir, src.name))
+        if (src.isDirectory) copyRecursively(src, target) else copyFile(src, target)
+        target.absolutePath
+    }
+
+    /** 移动：先尝试 renameTo（同分区瞬时），失败则复制后删除 */
+    fun move(srcPath: String, destDirPath: String): OpResult<String> = runCatchingIO {
+        val src = File(srcPath)
+        val destDir = File(destDirPath)
+        if (!src.exists()) throw IOException("源不存在")
+        if (!destDir.exists() && !destDir.mkdirs()) throw IOException("目标目录不可访问")
+        if (src.absolutePath == destDir.absolutePath || destDir.absolutePath.startsWith(src.absolutePath + File.separator)) {
+            throw IOException("不能把文件夹移动到它自己内部")
+        }
+        val target = uniquePath(File(destDir, src.name))
+        if (src.renameTo(target)) return@runCatchingIO target.absolutePath
+        // 跨分区或 rename 失败：复制 + 删除源
+        if (src.isDirectory) copyRecursively(src, target) else copyFile(src, target)
+        val removed = if (src.isDirectory) src.deleteRecursively() else src.delete()
+        if (!removed) throw IOException("已复制但删除源失败")
+        target.absolutePath
+    }
+
+    /** 批量复制/移动到目标目录，返回成功数量 */
+    fun copyAll(paths: List<String>, destDir: String, move: Boolean): OpResult<Int> = runCatchingIO {
+        var count = 0
+        paths.forEach { path ->
+            val r = if (move) move(path, destDir) else copy(path, destDir)
+            if (r is OpResult.Success) count++
+        }
+        count
+    }
+
+    /** 递归搜索文件名（不区分大小写），限制返回 500 条 */
+    fun search(keyword: String, startPath: String): OpResult<List<FileItem>> = runCatchingIO {
+        if (keyword.isBlank()) return@runCatchingIO emptyList()
+        val q = keyword.trim().lowercase()
+        val result = mutableListOf<FileItem>()
+        fun walk(dir: File) {
+            if (result.size >= 500) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                if (result.size >= 500) return
+                if (child.name.lowercase().contains(q)) result += FileItem.from(child)
+                if (child.isDirectory) walk(child)
+            }
+        }
+        walk(File(startPath))
+        result
+    }
+
+    // ------------------------------------------------------------------
+    // 内部工具
+    // ------------------------------------------------------------------
+
+    /** 若目标已存在，追加 (2)(3) 生成唯一路径 */
+    private fun uniquePath(target: File): File {
+        if (!target.exists()) return target
+        val name = target.nameWithoutExtension
+        val ext = target.extension
+        var i = 2
+        while (true) {
+            val candidate = if (ext.isEmpty()) File(target.parentFile, "$name ($i)")
+                            else File(target.parentFile, "$name ($i).$ext")
+            if (!candidate.exists()) return candidate
+            i++
+        }
+    }
+
+    private fun copyFile(src: File, dst: File) {
+        FileInputStream(src).use { input ->
+            FileOutputStream(dst).use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+            }
+        }
+    }
+
+    private fun copyRecursively(srcDir: File, dstDir: File) {
+        if (!dstDir.mkdirs() && !dstDir.exists()) throw IOException("创建目录失败: ${dstDir.name}")
+        srcDir.listFiles()?.forEach { child ->
+            val target = File(dstDir, child.name)
+            if (child.isDirectory) copyRecursively(child, target) else copyFile(child, target)
+        }
+    }
+
+    private inline fun <T> runCatchingIO(block: () -> T): OpResult<T> = try {
+        OpResult.Success(block())
+    } catch (e: IOException) {
+        OpResult.Failure(e.message ?: "操作失败")
+    } catch (e: SecurityException) {
+        OpResult.Failure("权限不足：${e.message ?: "无访问权限"}")
+    } catch (e: Exception) {
+        OpResult.Failure(e.message ?: "未知错误")
+    }
 }

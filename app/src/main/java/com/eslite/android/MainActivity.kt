@@ -76,14 +76,9 @@ private fun AppContent() {
     }
 
     FileBrowserScreen(
+        vm = viewModel,
         state = state,
         breadcrumbs = breadcrumbs,
         canGoUp = viewModel.canGoUp(),
-        onNavigate = { viewModel.navigate(it) },
-        onUp = { viewModel.navigateUp() },
-        onSort = { viewModel.setSortBy(it) },
-        onToggleDirection = { viewModel.toggleSortDirection() },
-        onViewMode = { viewModel.setViewMode(it) },
-        onRefresh = { viewModel.refresh() },
     )
 }
