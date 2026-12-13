@@ -1,12 +1,27 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.5.0",
+    code: 500,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.5.0.apk",
+    size: "10.3 MB",
+    latest: true,
+    changelog: [
+      "代码语法高亮：自实现零依赖，支持 Kotlin / Java / Python / JSON 等主流语言",
+      "可编辑高亮编辑器：按扩展名识别语言，跟随系统深 / 浅主题",
+      "我的收藏：持久化收藏，快捷收藏视图",
+      "文件属性详情：路径 / 大小 / 时间 / 权限 / 子项数",
+      "垃圾清理：扫描临时 / 日志 / 缓存文件，勾选批量清理"
+    ]
+  },
+  {
     version: "0.4.0",
     code: 400,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.4.0.apk",
     size: "10.3 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "分类浏览：图片 / 视频 / 音乐 / 文档，跨目录聚合",
       "图片预览：全屏查看，大图采样解码防卡顿",
