@@ -1,12 +1,27 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.3.0",
+    code: 300,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.3.0.apk",
+    size: "10.2 MB",
+    latest: true,
+    changelog: [
+      "复制 / 剪切 / 粘贴（支持文件夹递归、同名自动避让）",
+      "删除（批量 + 递归，带确认弹窗）、重命名、新建文件夹 / 文件",
+      "长按多选、全选、选择模式快捷操作栏",
+      "递归文件名搜索（当前目录下，上限 500 条）",
+      "粘贴悬浮按钮 + Snackbar 操作反馈"
+    ]
+  },
+  {
     version: "0.2.0",
     code: 200,
     date: "2026-12-13",
     file: "apks/ES-Lite-v0.2.0.apk",
     size: "10.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "文件列表 / 网格视图切换",
       "目录导航（进入 / 返回 / 面包屑跳转）",
