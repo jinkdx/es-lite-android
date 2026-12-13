@@ -33,3 +33,13 @@ Push 或打 tag 会触发 GitHub Actions 自动构建并发布 APK。
 ## License
 
 MIT
+
+## 官方下载页
+
+稳定下载链接（GitHub Release 下载较慢时可用此页）：
+<https://a2e7d1cc1f0799566.app.workbuddy.host/?sharecode=6EZJ3DPOQS>
+
+下载页源码位于 `download-site/`。发布新版本时同步更新：
+1. 把新 APK 放入 `download-site/apks/`
+2. 编辑 `download-site/versions.js`，把旧版本 `latest` 改为 `false`，追加新版本条目并设 `latest: true`
+3. 重新发布 `download-site/` 到 WorkBuddy 公网（链接保持不变）

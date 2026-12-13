@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ES Lite · 无广告文件管理器 · 下载</title>
+<style>
+  :root{
+    --primary:#1565c0;--primary-d:#0d47a1;--accent:#00b0ff;
+    --bg:#f4f6f9;--surface:#fff;--text:#1c2530;--text2:#5c6b7a;--line:#e6ebf1;
+    --shadow:0 8px 30px rgba(20,50,90,.10);--radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{text-decoration:none;color:inherit}
+
+  header{background:linear-gradient(135deg,var(--primary),#1e88e5);color:#fff;padding:56px 20px 90px;text-align:center;position:relative;overflow:hidden}
+  header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:40px;background:var(--bg);border-radius:50% 50% 0 0/100% 100% 0 0}
+  .logo{width:76px;height:76px;margin:0 auto 18px;background:rgba(255,255,255,.2);border-radius:20px;display:grid;place-items:center;backdrop-filter:blur(4px)}
+  .logo svg{width:44px;height:44px;fill:#fff}
+  h1{font-size:34px;font-weight:800;letter-spacing:.5px}
+  h1 span{font-weight:300;opacity:.9}
+  .tagline{margin-top:8px;font-size:16px;opacity:.95}
+  .badges{margin-top:18px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .badge{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);padding:5px 13px;border-radius:20px;font-size:12px;font-weight:600}
+
+  .wrap{max-width:860px;margin:-60px auto 0;padding:0 20px 60px;position:relative;z-index:2}
+  .card{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:32px;margin-bottom:24px}
+
+  .latest-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .ver-tag{display:inline-block;background:var(--primary);color:#fff;font-size:12px;font-weight:700;padding:4px 12px;border-radius:10px;margin-bottom:10px}
+  .ver-title{font-size:28px;font-weight:800}
+  .ver-meta{color:var(--text2);font-size:13px;margin-top:4px}
+  .dl-btn{display:inline-flex;align-items:center;gap:9px;background:linear-gradient(135deg,var(--primary),#1e88e5);color:#fff;
+    padding:14px 26px;border-radius:12px;font-size:16px;font-weight:700;box-shadow:0 6px 18px rgba(21,101,192,.3);
+    transition:transform .15s,box-shadow .15s;white-space:nowrap}
+  .dl-btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(21,101,192,.4)}
+  .dl-btn svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .changelog{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+  .changelog h3{font-size:14px;color:var(--text2);margin-bottom:12px;font-weight:700}
+  .changelog ul{list-style:none;display:grid;gap:9px}
+  .changelog li{padding-left:24px;position:relative;font-size:14px;color:#37474f}
+  .changelog li::before{content:"";position:absolute;left:4px;top:9px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+
+  .section-title{font-size:18px;font-weight:700;margin:8px 0 16px;display:flex;align-items:center;gap:8px}
+  .section-title svg{width:20px;height:20px;stroke:var(--primary);fill:none;stroke-width:2}
+  .ver-row{display:flex;align-items:center;gap:14px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;transition:border-color .15s}
+  .ver-row:hover{border-color:var(--primary)}
+  .ver-info{flex:1;min-width:0}
+  .ver-name{font-weight:700;font-size:15px}
+  .ver-sub{color:var(--text2);font-size:12px;margin-top:2px}
+  .ver-dl{display:inline-flex;align-items:center;gap:6px;color:var(--primary);font-weight:700;font-size:13px;padding:8px 14px;border:1.5px solid var(--primary);border-radius:9px;white-space:nowrap}
+  .ver-dl:hover{background:var(--primary);color:#fff}
+  .ver-dl svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2}
+
+  .hint{background:#e3f2fd;border-left:4px solid var(--primary);padding:14px 18px;border-radius:0 10px 10px 0;font-size:13px;color:#0d47a1;margin-top:8px}
+  footer{text-align:center;color:var(--text2);font-size:12px;padding:0 20px 40px}
+  footer a{color:var(--primary);font-weight:600}
+  @media(max-width:600px){.card{padding:22px}h1{font-size:28px}.ver-title{font-size:24px}.dl-btn{width:100%;justify-content:center}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+  </div>
+  <h1>ES <span>Lite</span></h1>
+  <div class="tagline">无广告 · 轻量 · 开源的文件管理器</div>
+  <div class="badges">
+    <span class="badge">完全无广告</span>
+    <span class="badge">无隐私收集</span>
+    <span class="badge">本地文件管理</span>
+    <span class="badge">Android 8.0+</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card" id="latestCard"></div>
+
+  <div class="card">
+    <div class="section-title">
+      <svg viewBox="0 0 24 24"><path d="M3 12h18M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+      历史版本
+    </div>
+    <div id="historyList"></div>
+    <div class="hint">本页为 ES Lite 的官方下载页。每次发布新版本会自动同步到这里，收藏本页即可随时获取最新版。</div>
+  </div>
+
+  <footer>
+    源码托管于 <a href="https://github.com/jinkdx/es-lite-android" target="_blank" rel="noopener">GitHub</a> · 采用 MIT 协议开源<br>
+    <span id="updatedAt"></span>
+  </footer>
+</div>
+
+<script>
+// 分享链接带 sharecode 时，静态资源与下载链接也必须携带它，否则会被网关拦截
+function withCode(url){
+  var sc = new URLSearchParams(location.search).get('sharecode');
+  if (!sc) return url;
+  return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'sharecode=' + encodeURIComponent(sc);
+}
+
+function render(){
+  var versions = window.ESLITE_VERSIONS || [];
+  var latest = versions.find(function(v){return v.latest;}) || versions[0];
+  var dlIcon = '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>';
+
+  if (latest) {
+    document.getElementById('latestCard').innerHTML =
+      '<div class="latest-head">' +
+        '<div>' +
+          '<span class="ver-tag">最新版本 v' + latest.version + '</span>' +
+          '<div class="ver-title">ES Lite v' + latest.version + '</div>' +
+          '<div class="ver-meta">发布于 ' + latest.date + ' · APK ' + latest.size + ' · versionCode ' + latest.code + '</div>' +
+        '</div>' +
+        '<a class="dl-btn" href="' + withCode(latest.file) + '" download>' + dlIcon + '下载 APK</a>' +
+      '</div>' +
+      '<div class="changelog">' +
+        '<h3>本版本更新内容</h3>' +
+        '<ul>' + latest.changelog.map(function(x){return '<li>' + x + '</li>';}).join('') + '</ul>' +
+      '</div>';
+  }
+
+  var history = versions.filter(function(v){return !v.latest;});
+  document.getElementById('historyList').innerHTML = history.length ? history.map(function(v){
+    return '<div class="ver-row">' +
+      '<div class="ver-info">' +
+        '<div class="ver-name">v' + v.version + '</div>' +
+        '<div class="ver-sub">' + v.date + ' · ' + v.size + '</div>' +
+      '</div>' +
+      '<a class="ver-dl" href="' + withCode(v.file) + '" download>' + dlIcon + '下载</a>' +
+    '</div>';
+  }).join('') : '<div style="color:var(--text2);font-size:13px">暂无历史版本</div>';
+
+  document.getElementById('updatedAt').textContent = '页面数据更新于 ' + (latest ? latest.date : '-');
+}
+
+// 动态加载版本数据（同样带 sharecode），加载完成后渲染
+var s = document.createElement('script');
+s.src = withCode('versions.js');
+s.onload = render;
+s.onerror = function(){ document.getElementById('latestCard').innerHTML = '<p style="color:var(--text2)">版本信息加载失败，请刷新重试。</p>'; };
+document.head.appendChild(s);
+</script>
+</body>
+</html>
