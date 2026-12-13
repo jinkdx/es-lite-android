@@ -48,6 +48,12 @@
 
   .section-title{font-size:18px;font-weight:700;margin:8px 0 16px;display:flex;align-items:center;gap:8px}
   .section-title svg{width:20px;height:20px;stroke:var(--primary);fill:none;stroke-width:2}
+  .section-toggle{width:100%;background:none;border:0;padding:0;cursor:pointer;font-family:inherit;color:var(--text);text-align:left}
+  .section-toggle .history-count{font-size:12px;font-weight:700;color:var(--primary);background:#e3f2fd;padding:2px 9px;border-radius:10px}
+  .section-toggle .chev{margin-left:auto;transition:transform .25s}
+  .section-toggle .chev.open{transform:rotate(180deg)}
+  .history-body{max-height:0;opacity:0;overflow:hidden;transition:max-height .3s ease,opacity .2s ease}
+  .history-body.open{max-height:1200px;opacity:1}
   .ver-row{display:flex;align-items:center;gap:14px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;transition:border-color .15s}
   .ver-row:hover{border-color:var(--primary)}
   .ver-info{flex:1;min-width:0}
@@ -82,11 +88,14 @@
   <div class="card" id="latestCard"></div>
 
   <div class="card">
-    <div class="section-title">
+    <button class="section-title section-toggle" id="historyToggle" onclick="toggleHistory()" aria-expanded="false">
       <svg viewBox="0 0 24 24"><path d="M3 12h18M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
-      历史版本
+      历史版本 <span class="history-count" id="historyCount">0</span>
+      <svg class="chev" id="historyChev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="history-body" id="historyBody">
+      <div id="historyList"></div>
     </div>
-    <div id="historyList"></div>
     <div class="hint">本页为 ES Lite 的官方下载页。每次发布新版本会自动同步到这里，收藏本页即可随时获取最新版。</div>
   </div>
 
@@ -102,6 +111,15 @@ function withCode(url){
   var sc = new URLSearchParams(location.search).get('sharecode');
   if (!sc) return url;
   return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'sharecode=' + encodeURIComponent(sc);
+}
+
+function toggleHistory(){
+  var body = document.getElementById('historyBody');
+  var chev = document.getElementById('historyChev');
+  var btn = document.getElementById('historyToggle');
+  var open = body.classList.toggle('open');
+  chev.classList.toggle('open', open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 function render(){
@@ -126,6 +144,7 @@ function render(){
   }
 
   var history = versions.filter(function(v){return !v.latest;});
+  document.getElementById('historyCount').textContent = history.length;
   document.getElementById('historyList').innerHTML = history.length ? history.map(function(v){
     return '<div class="ver-row">' +
       '<div class="ver-info">' +
