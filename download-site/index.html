@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>ES Lite · 无广告文件管理器 · 下载</title>
 <style>
   :root{
@@ -136,9 +139,9 @@ function render(){
   document.getElementById('updatedAt').textContent = '页面数据更新于 ' + (latest ? latest.date : '-');
 }
 
-// 动态加载版本数据（同样带 sharecode），加载完成后渲染
+// 动态加载版本数据（带 sharecode + 时间戳破缓存，确保每次发布后立即拿到最新数据）
 var s = document.createElement('script');
-s.src = withCode('versions.js');
+s.src = withCode('versions.js') + (location.search.indexOf('sharecode') >= 0 ? '&' : '?') + '_t=' + Date.now();
 s.onload = render;
 s.onerror = function(){ document.getElementById('latestCard').innerHTML = '<p style="color:var(--text2)">版本信息加载失败，请刷新重试。</p>'; };
 document.head.appendChild(s);
