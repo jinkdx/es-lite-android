@@ -83,7 +83,7 @@ private fun AppContent() {
         viewModel.exitEvent.collect { activity?.finish() }
     }
 
-    // 系统返回键 / 手势返回：逐层回退；根目录或连续两次返回弹出退出确认。
+    // 系统返回键 / 手势返回：逐层回退；仅在根目录（无层级可退）时弹出退出确认。
     // 放在最外层，覆盖图片预览、编辑器、垃圾清理等所有覆盖层。
     BackHandler { viewModel.handleBack() }
 

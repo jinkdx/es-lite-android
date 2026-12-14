@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eslite.android.data.FileDetails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -69,6 +71,9 @@ fun ImagePreviewScreen(
     hasNext: Boolean = false,
     onPrev: () -> Unit = {},
     onNext: () -> Unit = {},
+    details: FileDetails? = null,
+    onShowDetails: () -> Unit = {},
+    onCloseDetails: () -> Unit = {},
 ) {
     var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
@@ -111,8 +116,11 @@ fun ImagePreviewScreen(
                         position,
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(end = 16.dp),
+                        modifier = Modifier.padding(end = 8.dp),
                     )
+                }
+                IconButton(onClick = onShowDetails) {
+                    Icon(Icons.Filled.Info, contentDescription = "属性", tint = Color.White)
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -184,6 +192,12 @@ fun ImagePreviewScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
             )
+        }
+
+        // 属性对话框（复用文件属性弹窗，附图片分辨率）
+        if (details != null) {
+            val resolution = bitmap?.let { "${it.width} × ${it.height}" }
+            DetailsDialog(details = details, onClose = onCloseDetails, extraLine = resolution)
         }
     }
 }

@@ -110,9 +110,6 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val _exitEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val exitEvent: SharedFlow<Unit> = _exitEvent.asSharedFlow()
 
-    // 非根目录连续两次返回判定为退出：记录上一次返回时间（elapsedRealtime, 毫秒）
-    private var lastBackAt = 0L
-
     init {
         _uiState.value = _uiState.value.copy(
             showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
@@ -128,7 +125,6 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SHOW_LINE_NUMBERS = "show_line_numbers"
         private const val KEY_WRAP_LINES = "wrap_lines"
-        private const val DOUBLE_BACK_WINDOW_MS = 2000L
     }
 
     // ------------------------------------------------------------------
@@ -213,12 +209,11 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun canGoUp(): Boolean = repo.parentOf(_uiState.value.currentPath) != null
 
     // ------------------------------------------------------------------
-    // 系统返回键：按层级依次回退；根目录 / 非根目录连续两次返回则弹出退出确认
+    // 系统返回键：按层级依次回退；仅当无层级可退（根目录）时才弹退出确认
     // ------------------------------------------------------------------
 
     /** 请求退出：弹出确认对话框（由 Activity 消费 exitEvent 后真正 finish） */
     fun requestExit() {
-        lastBackAt = 0L
         _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.Exit)
     }
 
@@ -227,9 +222,12 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         _exitEvent.tryEmit(Unit)
     }
 
-    /** 处理系统返回键，逐层回退；返回值忽略，退出统一走确认对话框 */
+    /**
+     * 处理系统返回键，逐层回退。
+     * 子目录连续快速返回只做纯导航，不再按时间判定退出；
+     * 只有已在存储根目录、无法再向上导航时，返回才弹出退出确认。
+     */
     fun handleBack() {
-        val now = android.os.SystemClock.elapsedRealtime()
         val s = _uiState.value
         when {
             s.confirmDialog != null -> dismissDialog()
@@ -241,16 +239,8 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             s.isSearching -> stopSearch()
             s.showFavorites -> closeFavoritesView()
             s.categoryMode != null -> exitCategory()
-            canGoUp() -> {
-                // 非根目录：连续两次返回视为退出
-                if (now - lastBackAt <= DOUBLE_BACK_WINDOW_MS) {
-                    requestExit()
-                } else {
-                    lastBackAt = now
-                    navigateUp()
-                }
-            }
-            else -> requestExit() // 根目录单次返回即弹出退出确认
+            canGoUp() -> navigateUp()
+            else -> requestExit() // 根目录：无上层可退，弹退出确认
         }
     }
 

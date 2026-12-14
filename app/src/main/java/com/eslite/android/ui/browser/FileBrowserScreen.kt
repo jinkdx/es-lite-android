@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -63,6 +64,9 @@ fun FileBrowserScreen(
             hasNext = state.previewIndex >= 0 && state.previewIndex < state.previewPaths.size - 1,
             onPrev = { vm.switchPreview(-1) },
             onNext = { vm.switchPreview(1) },
+            details = state.details,
+            onShowDetails = { vm.showDetails(path) },
+            onCloseDetails = { vm.closeDetails() },
         )
         return
     }
@@ -246,6 +250,12 @@ fun FileBrowserScreen(
                                     text = { Text("垃圾清理") },
                                     leadingIcon = { Icon(Icons.Filled.CleaningServices, contentDescription = null) },
                                     onClick = { vm.scanJunk(); showOverflowMenu = false },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("退出应用") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                                    onClick = { vm.requestExit(); showOverflowMenu = false },
                                 )
                             }
                         }
@@ -713,9 +723,9 @@ private fun categoryTint(category: FileCategory) = when (category) {
     FileCategory.OTHER -> Color(0xFF78909C)
 }
 
-/** 文件属性详情弹窗 */
+/** 文件属性详情弹窗（extraLine 用于附加图片分辨率等额外信息） */
 @Composable
-private fun DetailsDialog(details: FileDetails, onClose: () -> Unit) {
+internal fun DetailsDialog(details: FileDetails, onClose: () -> Unit, extraLine: String? = null) {
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("文件属性") },
@@ -727,6 +737,7 @@ private fun DetailsDialog(details: FileDetails, onClose: () -> Unit) {
                     else -> details.category.name
                 })
                 if (!details.isDirectory) InfoRow("大小", formatSize(details.size))
+                if (extraLine != null) InfoRow("分辨率", extraLine)
                 InfoRow("修改时间", formatDate(details.lastModified))
                 InfoRow("位置", details.parent)
                 InfoRow("权限", buildString {
