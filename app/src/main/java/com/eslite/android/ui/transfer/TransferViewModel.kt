@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eslite.android.util.HotspotInfo
 import com.eslite.android.util.HotspotManager
+import com.eslite.android.util.PeerDevice
 import com.eslite.android.util.QrCodeUtil
 import com.eslite.android.util.ScannedPayload
 import com.eslite.android.util.TransferController
@@ -39,6 +40,8 @@ data class ReceiveState(
     val connecting: Boolean = false,
     val connectedUrl: String? = null,
     val manualInput: String = "",
+    val nearby: List<PeerDevice> = emptyList(),
+    val discovering: Boolean = false,
     val error: String? = null,
 )
 
@@ -63,6 +66,11 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             TransferController.records.collect { record ->
                 _send.value = _send.value.copy(records = listOf(record) + _send.value.records)
+            }
+        }
+        viewModelScope.launch {
+            TransferController.peers.collect { peers ->
+                _receive.value = _receive.value.copy(nearby = peers)
             }
         }
     }
@@ -118,6 +126,8 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
                 )
                 return@launch
             }
+            // 把自己的真实 IP 与端口广播出去，供同一网络的其他设备自动发现
+            TransferController.setAdvertisement(ip, port)
             val payload = QrCodeUtil.buildPayload(ip, port, hotspot?.ssid.orEmpty(), hotspot?.password.orEmpty())
             _send.value = _send.value.copy(
                 starting = false,
@@ -133,9 +143,31 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
 
     fun stopSending() {
         TransferController.stop()
+        TransferController.setAdvertisement(null, 0)
         hotspotManager.stop()
         _send.value = SendState()
         _message.tryEmit(TransferMessage("快传已停止"))
+    }
+
+    // ---------------- 局域网发现 ----------------
+
+    /** 进入快传页时开启发现；以 Build.MODEL 作为本机展示名 */
+    fun startDiscovery() {
+        TransferController.startDiscovery(android.os.Build.MODEL)
+        _receive.value = _receive.value.copy(discovering = true)
+    }
+
+    /** 定时剔除离线设备 */
+    fun refreshDiscovery() = TransferController.refreshPeers()
+
+    /** 直连附近设备（同一网络，无需扫码） */
+    fun connectToPeer(peer: PeerDevice) {
+        _receive.value = _receive.value.copy(
+            connectedUrl = peer.baseUrl,
+            connecting = false,
+            error = null,
+        )
+        _message.tryEmit(TransferMessage("已连接 ${peer.name}"))
     }
 
     // ---------------- 接收端 ----------------

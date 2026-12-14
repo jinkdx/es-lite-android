@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +73,15 @@ fun TransferScreen(
     var tab by remember { mutableStateOf(initialTab) }
     val sendState by vm.send.collectAsStateWithLifecycle()
     val receiveState by vm.receive.collectAsStateWithLifecycle()
+
+    // 进入快传页即开启局域网发现，并定时剔除离线设备
+    LaunchedEffect(Unit) {
+        vm.startDiscovery()
+        while (true) {
+            kotlinx.coroutines.delay(3000)
+            vm.refreshDiscovery()
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -178,6 +188,16 @@ private fun SendTab(
                                 modifier = Modifier.size(200.dp))
                             Spacer(Modifier.height(10.dp))
                             Text("用 ES Lite 或相机扫码连接", style = MaterialTheme.typography.bodyMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Wifi, null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("已在本网络自动广播，对方可直接在“接收文件”页发现本机",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
                             val addr = "http://${state.hotspot?.ip ?: ""}:${state.port}/"
                             Text(addr, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary)
@@ -288,12 +308,54 @@ private fun ReceiveTab(
             ) {
                 Text("接收文件", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "扫描发送端的二维码自动连接并打开文件列表；或手动输入对方地址。",
+                    "与发送端处于同一 WiFi 或已连接其热点时，下方会自动列出附近设备，点击即可连接；也可扫码或手动输入地址。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
 
+                // 附近设备（局域网自动发现）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("附近设备", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(8.dp))
+                    if (state.discovering) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (state.nearby.isEmpty()) {
+                    Text("正在搜索同一网络中的发送端…", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    state.nearby.forEach { peer ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            onClick = { vm.connectToPeer(peer) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Wifi, null,
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(peer.name, style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(peer.baseUrl, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("连接", color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
                 Button(onClick = { scanning = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.QrCodeScanner, null)
                     Spacer(Modifier.width(8.dp))
@@ -301,10 +363,8 @@ private fun ReceiveTab(
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("或", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("或手动输入地址", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
 
                 OutlinedTextField(

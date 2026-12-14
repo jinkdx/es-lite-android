@@ -1,7 +1,14 @@
 package com.eslite.android.util
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
@@ -17,6 +24,46 @@ object TransferController {
 
     val isRunning: Boolean get() = server != null
     val port: Int get() = server?.port ?: 0
+
+    // ---------------- 局域网发现 ----------------
+    private val discoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var discovery: LanDiscovery? = null
+    @Volatile
+    private var advertisePort: Int = 0
+    @Volatile
+    private var advertiseIp: String? = null
+    private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
+    val peers: StateFlow<List<PeerDevice>> = _peers.asStateFlow()
+
+    /** 启动局域网发现（幂等）。deviceName 为本机展示名。 */
+    fun startDiscovery(deviceName: String) {
+        if (discovery != null) return
+        val d = LanDiscovery(
+            deviceName = deviceName,
+            getPort = { advertisePort },
+            getIp = { advertiseIp },
+            onPeers = { list -> _peers.value = list },
+        )
+        discovery = d
+        d.start(discoveryScope)
+    }
+
+    /** 开始共享后广播本机真实端口与 IP；停止共享时传 port=0。 */
+    fun setAdvertisement(ip: String?, port: Int) {
+        advertiseIp = ip
+        advertisePort = port
+    }
+
+    /** 剔除离线设备 */
+    fun refreshPeers() = discovery?.refresh()
+
+    fun stopDiscovery() {
+        discovery?.stop()
+        discovery = null
+        advertisePort = 0
+        advertiseIp = null
+        _peers.value = emptyList()
+    }
 
     /**
      * 启动 HTTP 服务。files 为要共享的文件/目录，uploadDir 为上传保存目录。
