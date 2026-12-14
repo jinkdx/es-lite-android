@@ -9,6 +9,12 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
+/** 内置文本编辑器可安全打开的最大文件（2 MB），超过则拒绝读取以防 OOM 闪退 */
+internal const val MAX_TEXT_BYTES: Long = 2L * 1024 * 1024
+
+/** 文件大小是否超过内置文本编辑器可安全读取的上限 */
+internal fun isTextTooLarge(sizeBytes: Long): Boolean = sizeBytes > MAX_TEXT_BYTES
+
 /** 文件操作结果 */
 sealed class OpResult<out T> {
     data class Success<out T>(val data: T) : OpResult<T>()
@@ -242,7 +248,11 @@ class FileRepository {
 
     /** 读取文本文件内容 */
     fun readText(path: String): OpResult<String> = runCatchingIO {
-        File(path).readText(Charsets.UTF_8)
+        val file = File(path)
+        if (isTextTooLarge(file.length())) {
+            throw IOException("文件超过 ${MAX_TEXT_BYTES / 1024 / 1024} MB，无法用内置编辑器打开，请用「打开方式」交给其他应用")
+        }
+        file.readText(Charsets.UTF_8)
     }
 
     /** 写入文本内容 */

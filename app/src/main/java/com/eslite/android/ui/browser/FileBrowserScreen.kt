@@ -49,6 +49,8 @@ fun FileBrowserScreen(
     onOpenAppManager: () -> Unit,
     onBackToHome: () -> Unit,
     onShareSelected: (List<String>) -> Unit = {},
+    onPickConfirm: (List<String>) -> Unit = {},
+    onPickCancel: () -> Unit = {},
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -126,7 +128,9 @@ fun FileBrowserScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    if (state.selectionMode) {
+                    if (state.pickMode) {
+                        Text("选文件 · 已选 ${state.selected.size} 项")
+                    } else if (state.selectionMode) {
                         Text("已选择 ${state.selected.size} 项")
                     } else if (state.isSearching) {
                         Text("搜索结果")
@@ -147,6 +151,7 @@ fun FileBrowserScreen(
                 navigationIcon = {
                     IconButton(onClick = {
                         when {
+                            state.pickMode -> onPickCancel()
                             state.selectionMode -> vm.clearSelection()
                             state.isSearching -> vm.stopSearch()
                             state.showFavorites -> vm.closeFavoritesView()
@@ -163,7 +168,17 @@ fun FileBrowserScreen(
                     }
                 },
                 actions = {
-                    if (state.selectionMode) {
+                    if (state.pickMode) {
+                        TextButton(onClick = { vm.selectAll() }) {
+                            Text("全选")
+                        }
+                        TextButton(
+                            onClick = { onPickConfirm(state.selected.toList()) },
+                            enabled = state.selected.isNotEmpty(),
+                        ) {
+                            Text("确定(${state.selected.size})")
+                        }
+                    } else if (state.selectionMode) {
                         IconButton(onClick = { vm.selectAll() }) {
                             Icon(Icons.Filled.SelectAll, contentDescription = "全选")
                         }
@@ -354,7 +369,10 @@ fun FileBrowserScreen(
                         }
                     } else {
                         Text(
-                            "${displayItems.size} 个项目${if (state.selectionMode) " · 长按可多选" else ""}",
+                            if (state.pickMode)
+                                "${displayItems.size} 个项目 · 点选文件，点文件夹可进入，选完点右上确定"
+                            else
+                                "${displayItems.size} 个项目${if (state.selectionMode) " · 长按可多选" else ""}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -365,7 +383,10 @@ fun FileBrowserScreen(
                             selected = state.selected,
                             selectionMode = state.selectionMode,
                             onClick = { vm.onItemClick(it) },
-                            onLongClick = { vm.enterSelection(it.path) },
+                            onLongClick = {
+                                if (state.pickMode) vm.toggleSelection(it.path)
+                                else vm.enterSelection(it.path)
+                            },
                         )
                     }
                 }

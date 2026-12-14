@@ -12,6 +12,7 @@ import com.eslite.android.data.OpResult
 import com.eslite.android.data.SortBy
 import com.eslite.android.data.ZipEntryInfo
 import com.eslite.android.data.ViewMode
+import com.eslite.android.data.isTextTooLarge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +86,8 @@ data class FileBrowserUiState(
     val selectionMode: Boolean = false,
     val selected: Set<String> = emptySet(),
     val clipboard: Clipboard? = null,
+    // 快传专用选文件模式：单击即选中（文本文件不打开），可跨目录累积，顶部有确定/取消
+    val pickMode: Boolean = false,
     // 搜索 / 分类
     val isSearching: Boolean = false,
     val searchQuery: String = "",
@@ -127,6 +130,10 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     // 返回到首页的一次性事件（文件页在根目录按返回键时发出）
     private val _navigateHomeEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateHomeEvent: SharedFlow<Unit> = _navigateHomeEvent.asSharedFlow()
+
+    // 快传选文件模式下确定/取消 → 返回快传页的一次性事件（携带已选路径，取消为空）
+    private val _pickFinishEvent = MutableSharedFlow<List<String>>(extraBufferCapacity = 1)
+    val pickFinishEvent: SharedFlow<List<String>> = _pickFinishEvent.asSharedFlow()
 
     init {
         _uiState.value = _uiState.value.copy(
@@ -204,11 +211,13 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------------
 
     fun navigate(path: String) {
-        _uiState.value = _uiState.value.copy(
+        val s = _uiState.value
+        _uiState.value = s.copy(
             currentPath = path,
             error = null,
-            selectionMode = false,
-            selected = emptySet(),
+            // 快传选文件模式下跨目录累积保留已选项
+            selectionMode = s.pickMode,
+            selected = if (s.pickMode) s.selected else emptySet(),
             isSearching = false,
             searchQuery = "",
             searchResults = emptyList(),
@@ -254,6 +263,7 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             s.editor != null -> closeEditor()
             s.junk.scanning || s.junk.result != null -> closeJunk()
             s.archive != null -> closeArchive()
+            s.pickMode -> cancelPickMode()
             s.selectionMode -> clearSelection()
             s.isSearching -> stopSearch()
             s.showFavorites -> closeFavoritesView()
@@ -395,6 +405,43 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.value = _uiState.value.copy(selectionMode = false, selected = emptySet())
     }
 
+    // ------------------------------------------------------------------
+    // 快传专用选文件模式
+    // ------------------------------------------------------------------
+
+    /** 进入快传选文件模式：单击即选中，可跨目录累积，完成/取消后返回快传页 */
+    fun startPickMode() {
+        _uiState.value = _uiState.value.copy(
+            pickMode = true,
+            selectionMode = true,
+            selected = emptySet(),
+            isSearching = false,
+            categoryMode = null,
+            showFavorites = false,
+            previewPath = null,
+            editor = null,
+            archive = null,
+        )
+    }
+
+    /** 退出选文件模式并清空选择 */
+    fun stopPickMode() {
+        _uiState.value = _uiState.value.copy(pickMode = false, selectionMode = false, selected = emptySet())
+    }
+
+    /** 选文件模式下点确定：携带已选路径返回快传页 */
+    fun finishPickMode() {
+        val paths = _uiState.value.selected.toList()
+        stopPickMode()
+        _pickFinishEvent.tryEmit(paths)
+    }
+
+    /** 选文件模式下取消：不回传任何选择，直接返回快传页 */
+    fun cancelPickMode() {
+        stopPickMode()
+        _pickFinishEvent.tryEmit(emptyList())
+    }
+
     fun selectAll() {
         val s = _uiState.value
         _uiState.value = s.copy(selected = s.items.map { it.path }.toSet())
@@ -402,7 +449,10 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun onItemClick(item: FileItem) {
         val s = _uiState.value
-        if (s.selectionMode) {
+        if (s.pickMode) {
+            // 快传选文件模式：单击目录进入（保留已选），单击文件切换选中（绝不打开预览）
+            if (item.isDirectory) navigate(item.path) else toggleSelection(item.path)
+        } else if (s.selectionMode) {
             toggleSelection(item.path)
         } else if (item.isDirectory && s.categoryMode == null) {
             // 收藏视图下点目录：退出收藏并进入该目录
@@ -688,6 +738,12 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------------
 
     fun openEditor(path: String) {
+        // 大文件提前拦截，避免 readText 一次性读入内存导致 OOM 闪退
+        val size = runCatching { File(path).length() }.getOrDefault(0L)
+        if (isTextTooLarge(size)) {
+            notify("文件超过 2 MB，无法用内置编辑器打开，请在菜单「打开方式」中交给其他应用", isError = true)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 editor = EditorState(path = path, content = "", original = "", isLoading = true),

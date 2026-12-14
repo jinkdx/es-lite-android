@@ -144,6 +144,21 @@ private fun AppContent() {
         viewModel.navigateHomeEvent.collect { screen = TopScreen.HOME }
     }
 
+    // 快传选文件模式完成/取消 → 回传选择并跳回快传页
+    LaunchedEffect(Unit) {
+        viewModel.pickFinishEvent.collect { paths ->
+            if (paths.isNotEmpty()) {
+                val appending = transferVm.appendOnNextPick
+                transferVm.appendOnNextPick = false
+                if (appending) transferVm.appendFiles(paths) else transferVm.setSelection(paths)
+                val tip = if (appending) "已追加 ${paths.size} 项到共享列表" else "已选择 ${paths.size} 项，点开始快传"
+                android.widget.Toast.makeText(context, tip, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            transferTab = 0
+            screen = TopScreen.TRANSFER
+        }
+    }
+
     // 快传一次性提示
     LaunchedEffect(Unit) {
         transferVm.message.collect { msg ->
@@ -283,6 +298,8 @@ private fun AppContent() {
                         val tip = if (appending) "已追加 ${paths.size} 项到共享列表" else "已选择 ${paths.size} 项，点开始快传"
                         android.widget.Toast.makeText(context, tip, android.widget.Toast.LENGTH_SHORT).show()
                     },
+                    onPickConfirm = { viewModel.finishPickMode() },
+                    onPickCancel = { viewModel.cancelPickMode() },
                 )
             }
             TopScreen.APPS -> {
@@ -292,7 +309,10 @@ private fun AppContent() {
                 TransferScreen(
                     vm = transferVm,
                     initialTab = transferTab,
-                    onPickFiles = { screen = TopScreen.FILES },
+                    onPickFiles = {
+                        viewModel.startPickMode()
+                        screen = TopScreen.FILES
+                    },
                     onBack = { screen = TopScreen.HOME },
                 )
             }
