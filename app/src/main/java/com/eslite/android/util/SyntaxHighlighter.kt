@@ -3,6 +3,7 @@ package com.eslite.android.util
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -10,7 +11,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 
 /**
  * 轻量语法高亮：手写单遍词法扫描器，零第三方依赖。
- * 只识别 5 类 token：关键字、类型/内置、字符串、注释、数字（外加注解）。
+ * 相比初版扩展了 token 分类：键/属性名、布尔字面量、运算符、标点、XML 标签、函数名，
+ * 解决 JSON 键值同为字符串导致颜色一致的问题。
  * 通过 VisualTransformation 叠加在可编辑文本上，OffsetMapping.Identity 保证光标位置不变。
  */
 
@@ -22,6 +24,10 @@ data class LangDef(
     val lineComment: String? = null,      // 如 // 或 #
     val blockComment: Pair<String, String>? = null, // 如 /* */
     val caseSensitive: Boolean = true,
+    val jsonMode: Boolean = false,        // 字符串后跟 ':' 视为键（JSON）
+    val markupMode: Boolean = false,      // XML/HTML 标签与属性
+    val propertyColon: Boolean = false,   // 标识符后跟 ':' 视为属性名（YAML/CSS）
+    val functionCalls: Boolean = true,    // 标识符后跟 '(' 视为函数名
 )
 
 /** token 着色 */
@@ -29,9 +35,15 @@ data class HighlightPalette(
     val keyword: Color,
     val type: Color,
     val string: Color,
+    val property: Color,
     val comment: Color,
     val number: Color,
+    val boolean: Color,
     val annotation: Color,
+    val operator: Color,
+    val punctuation: Color,
+    val tag: Color,
+    val function: Color,
 ) {
     companion object {
         // 暗色主题（One Dark 风格）
@@ -39,23 +51,42 @@ data class HighlightPalette(
             keyword = Color(0xFFC678DD),
             type = Color(0xFF61AFEF),
             string = Color(0xFF98C379),
+            property = Color(0xFFE5C07B),
             comment = Color(0xFF7F848E),
             number = Color(0xFFD19A66),
-            annotation = Color(0xFFE5C07B),
+            boolean = Color(0xFFD19A66),
+            annotation = Color(0xFF56B6C2),
+            operator = Color(0xFF56B6C2),
+            punctuation = Color(0xFFABB2BF),
+            tag = Color(0xFFE06C75),
+            function = Color(0xFF61AFEF),
         )
         // 亮色主题（对比度更高的深色字）
         val LIGHT = HighlightPalette(
             keyword = Color(0xFF9C27B0),
             type = Color(0xFF1565C0),
             string = Color(0xFF2E7D32),
+            property = Color(0xFFB8860B),
             comment = Color(0xFF78909C),
             number = Color(0xFFEF6C00),
+            boolean = Color(0xFFEF6C00),
             annotation = Color(0xFF00838F),
+            operator = Color(0xFFC2185B),
+            punctuation = Color(0xFF607D8B),
+            tag = Color(0xFFC62828),
+            function = Color(0xFF1565C0),
         )
     }
 }
 
-private enum class TokenKind { KEYWORD, TYPE, STRING, COMMENT, NUMBER, ANNOTATION }
+private enum class TokenKind {
+    KEYWORD, TYPE, STRING, PROPERTY, COMMENT, NUMBER, BOOLEAN,
+    ANNOTATION, OPERATOR, PUNCTUATION, TAG, FUNCTION
+}
+
+private val BOOLEAN_WORDS = setOf(
+    "true", "false", "null", "nil", "none", "undefined", "yes", "no", "on", "off"
+)
 
 /** 语言注册表：按扩展名匹配 */
 object Languages {
@@ -107,17 +138,17 @@ object Languages {
     val JSON = LangDef(
         "JSON",
         keywords = set("true", "false", "null"),
-        types = emptySet(),
+        jsonMode = true, functionCalls = false,
     )
     val XML = LangDef(
         "XML/HTML",
         keywords = emptySet(),
-        blockComment = "<!--" to "-->",
+        blockComment = "<!--" to "-->", markupMode = true, functionCalls = false,
     )
     val CSS = LangDef(
         "CSS",
         keywords = set("important", "inherit", "initial", "unset", "auto", "none"),
-        blockComment = "/*" to "*/",
+        blockComment = "/*" to "*/", propertyColon = true, functionCalls = false,
     )
     val SQL = LangDef(
         "SQL",
@@ -138,7 +169,7 @@ object Languages {
     val YAML = LangDef(
         "YAML",
         keywords = set("true", "false", "null", "yes", "no", "on", "off"),
-        lineComment = "#", caseSensitive = false,
+        lineComment = "#", caseSensitive = false, propertyColon = true, functionCalls = false,
     )
     val C = LangDef(
         "C/C++",
@@ -169,7 +200,7 @@ object Languages {
     )
     val MARKDOWN = LangDef(
         "Markdown",
-        keywords = emptySet(),
+        keywords = emptySet(), functionCalls = false,
     )
 
     /** 按扩展名匹配语言，未知返回 null（纯文本） */
@@ -209,6 +240,7 @@ class SyntaxHighlighter(
         val builder = AnnotatedString.Builder(source)
         val n = source.length
         var i = 0
+        var inTag = false
 
         while (i < n) {
             val c = source[i]
@@ -231,30 +263,33 @@ class SyntaxHighlighter(
                 continue
             }
 
-            // 3) 字符串：支持单引号/双引号/反引号，处理转义；支持三引号（Kotlin/Python）
+            // 3) 字符串：单引号/双引号/反引号，处理转义与三引号。
+            //    JSON 中后跟 ':' 的字符串是键，用 PROPERTY 色，与字符串值区分。
             if (c == '"' || c == '\'' || c == '`') {
                 var end = i + 1
                 if (end + 1 < n && source[end] == c && source[end + 1] == c) {
-                    // 三引号
                     end += 2
                     val close = source.indexOf("$c$c$c", end)
                     end = if (close < 0) n else close + 3
                 } else {
                     while (end < n) {
                         when (source[end]) {
-                            '\\' -> end += 2              // 跳过转义字符
-                            '\n' -> break                  // 字符串不跨行（三引号除外）
+                            '\\' -> end += 2
+                            '\n' -> break
                             c -> { end += 1; break }
                             else -> end += 1
                         }
                     }
                 }
-                builder.addStyle(styleOf(TokenKind.STRING), i, end.coerceAtMost(n))
-                i = end.coerceAtMost(n)
+                val safeEnd = end.coerceAtMost(n)
+                val kind = if (lang.jsonMode && nextNonSpaceIs(source, safeEnd, n, ':'))
+                    TokenKind.PROPERTY else TokenKind.STRING
+                builder.addStyle(styleOf(kind), i, safeEnd)
+                i = safeEnd
                 continue
             }
 
-            // 4) 注解（@ 开头，Java/Kotlin/Swift 等）
+            // 4) 注解（@ 开头）
             if (c == '@' && i + 1 < n && isIdentStart(source[i + 1])) {
                 var end = i + 2
                 while (end < n && isIdentPart(source[end])) end++
@@ -263,7 +298,25 @@ class SyntaxHighlighter(
                 continue
             }
 
-            // 5) 数字：0x 十六进制、普通整数/浮点、科学计数、下划线
+            // 5) XML/HTML 标签开始与结束
+            if (lang.markupMode && c == '<') {
+                var end = i + 1
+                if (end < n && source[end] == '/') end++
+                while (end < n && (isIdentPart(source[end]) || source[end] == ':' || source[end] == '-')) end++
+                builder.addStyle(styleOf(TokenKind.TAG), i, end)
+                i = end
+                inTag = true
+                continue
+            }
+            if (lang.markupMode && inTag && (c == '>' || (c == '/' && i + 1 < n && source[i + 1] == '>'))) {
+                val end = if (c == '/') i + 2 else i + 1
+                builder.addStyle(styleOf(TokenKind.PUNCTUATION), i, end)
+                i = end
+                inTag = false
+                continue
+            }
+
+            // 6) 数字
             if (c.isDigit() || (c == '.' && i + 1 < n && source[i + 1].isDigit())) {
                 var end = i + 1
                 while (end < n) {
@@ -280,19 +333,42 @@ class SyntaxHighlighter(
                 continue
             }
 
-            // 6) 标识符：关键字 / 类型 / 普通
+            // 7) 标识符：布尔字面量 / 关键字 / 类型 / 属性名 / 函数名
             if (isIdentStart(c)) {
                 var end = i + 1
                 while (end < n && isIdentPart(source[end])) end++
                 val word = source.substring(i, end)
                 val key = if (lang.caseSensitive) word else word.lowercase()
-                when {
-                    word in lang.keywords -> builder.addStyle(styleOf(TokenKind.KEYWORD), i, end)
-                    key in lang.keywords -> builder.addStyle(styleOf(TokenKind.KEYWORD), i, end)
-                    word in lang.types -> builder.addStyle(styleOf(TokenKind.TYPE), i, end)
-                    key in lang.types -> builder.addStyle(styleOf(TokenKind.TYPE), i, end)
+                val colonFollow = nextNonSpaceIs(source, end, n, ':')
+                val parenFollow = nextNonSpaceIs(source, end, n, '(')
+                val eqFollow = nextNonSpaceIs(source, end, n, '=')
+                val kind = when {
+                    word.lowercase() in BOOLEAN_WORDS -> TokenKind.BOOLEAN
+                    word in lang.keywords || key in lang.keywords -> TokenKind.KEYWORD
+                    word in lang.types || key in lang.types -> TokenKind.TYPE
+                    lang.markupMode && inTag && eqFollow -> TokenKind.PROPERTY
+                    lang.propertyColon && colonFollow -> TokenKind.PROPERTY
+                    lang.functionCalls && parenFollow -> TokenKind.FUNCTION
+                    else -> null
                 }
+                if (kind != null) builder.addStyle(styleOf(kind), i, end)
                 i = end
+                continue
+            }
+
+            // 8) 运算符
+            if (c in OPERATOR_CHARS) {
+                var end = i + 1
+                while (end < n && source[end] in OPERATOR_CHARS) end++
+                builder.addStyle(styleOf(TokenKind.OPERATOR), i, end)
+                i = end
+                continue
+            }
+
+            // 9) 标点
+            if (c in PUNCTUATION_CHARS) {
+                builder.addStyle(styleOf(TokenKind.PUNCTUATION), i, i + 1)
+                i += 1
                 continue
             }
 
@@ -306,13 +382,30 @@ class SyntaxHighlighter(
         TokenKind.KEYWORD -> SpanStyle(color = palette.keyword)
         TokenKind.TYPE -> SpanStyle(color = palette.type)
         TokenKind.STRING -> SpanStyle(color = palette.string)
+        TokenKind.PROPERTY -> SpanStyle(color = palette.property)
         TokenKind.COMMENT -> SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic)
         TokenKind.NUMBER -> SpanStyle(color = palette.number)
+        TokenKind.BOOLEAN -> SpanStyle(color = palette.boolean, fontStyle = FontStyle.Italic)
         TokenKind.ANNOTATION -> SpanStyle(color = palette.annotation)
+        TokenKind.OPERATOR -> SpanStyle(color = palette.operator)
+        TokenKind.PUNCTUATION -> SpanStyle(color = palette.punctuation)
+        TokenKind.TAG -> SpanStyle(color = palette.tag)
+        TokenKind.FUNCTION -> SpanStyle(color = palette.function)
+    }
+
+    private fun nextNonSpaceIs(source: String, from: Int, n: Int, expected: Char): Boolean {
+        var k = from
+        while (k < n && (source[k] == ' ' || source[k] == '\t')) k++
+        return k < n && source[k] == expected
     }
 
     private fun isIdentStart(c: Char) = c == '_' || c.isLetter()
     private fun isIdentPart(c: Char) = c == '_' || c.isLetterOrDigit()
+
+    private companion object {
+        const val OPERATOR_CHARS = "=+-*/%<>!&|^~?"
+        const val PUNCTUATION_CHARS = "{}[]();,.:"
+    }
 }
 
 /** 把高亮叠加到可编辑文本上，光标偏移保持不变 */
@@ -324,5 +417,103 @@ class HighlightTransformation(
             return TransformedText(text, OffsetMapping.Identity)
         }
         return TransformedText(highlighter.highlight(text.text), OffsetMapping.Identity)
+    }
+}
+
+/**
+ * 行号转换器：在（可选的上游高亮）文本每行前插入 "行号 │ "。
+ * 与高亮处于同一文本布局，滚动/换行天然对齐；提供 OffsetMapping 保证光标落点正确。
+ */
+class LineNumberTransformation(
+    private val upstream: VisualTransformation? = null,
+    private val gutterColor: Color = Color.Gray,
+) : VisualTransformation {
+    private val gutterStyle = SpanStyle(color = gutterColor, fontFamily = FontFamily.Monospace)
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val up = upstream?.filter(text) ?: TransformedText(text, OffsetMapping.Identity)
+        val src = up.text
+        val n = src.length
+
+        val starts = mutableListOf(0)
+        for (i in 0 until n) if (src[i] == '\n') starts.add(i + 1)
+        val lineCount = starts.size
+        val last = lineCount - 1
+        val width = lineCount.toString().length
+        val prefixLen = width + 3 // "12 │ "
+        val prefix: (Int) -> String = { (it + 1).toString().padStart(width) + " │ " }
+
+        val builder = AnnotatedString.Builder()
+        val transformedStarts = IntArray(lineCount)
+        for (li in 0 until lineCount) {
+            transformedStarts[li] = builder.length
+            val ps = builder.length
+            builder.append(prefix(li))
+            builder.addStyle(gutterStyle, ps, builder.length)
+
+            val lineStart = starts[li]
+            val lineEnd = if (li < last) starts[li + 1] - 1 else n
+            val shift = builder.length
+            builder.append(src.text, lineStart, lineEnd)
+            // 复制上游 spanStyles 并按当前行裁剪、平移
+            for (sp in src.spanStyles) {
+                if (sp.end > lineStart && sp.start < lineEnd) {
+                    val s = maxOf(sp.start, lineStart) - lineStart + shift
+                    val e = minOf(sp.end, lineEnd) - lineStart + shift
+                    builder.addStyle(sp.item, s, e)
+                }
+            }
+            if (li < last) builder.append('\n')
+        }
+
+        val output = builder.toAnnotatedString()
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                if (offset <= 0) return prefixLen
+                if (offset >= n) return transformedStarts[last] + prefixLen + (n - starts[last])
+                val li = lineIndexOf(starts, offset)
+                return transformedStarts[li] + prefixLen + (offset - starts[li])
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                if (offset <= 0) return 0
+                val li = transformedLineIndexOf(transformedStarts, offset)
+                val local = offset - transformedStarts[li]
+                if (local <= prefixLen) return starts[li]
+                val lineEnd = if (li < last) starts[li + 1] - 1 else n
+                val contentLen = lineEnd - starts[li]
+                return starts[li] + minOf(local - prefixLen, contentLen)
+            }
+        }
+
+        // 组合上游映射：外部输入是原始文本偏移，先经上游，再经行号
+        val upMapping = up.offsetMapping
+        val composed = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                mapping.originalToTransformed(upMapping.originalToTransformed(offset))
+            override fun transformedToOriginal(offset: Int) =
+                upMapping.transformedToOriginal(mapping.transformedToOriginal(offset))
+        }
+        return TransformedText(output, composed)
+    }
+
+    private fun lineIndexOf(starts: List<Int>, offset: Int): Int {
+        var lo = 0
+        var hi = starts.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (starts[mid] <= offset) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+
+    private fun transformedLineIndexOf(tstarts: IntArray, offset: Int): Int {
+        var lo = 0
+        var hi = tstarts.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (tstarts[mid] <= offset) lo = mid else hi = mid - 1
+        }
+        return lo
     }
 }

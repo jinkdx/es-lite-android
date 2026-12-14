@@ -1,12 +1,26 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.7.0",
+    code: 700,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.7.0.apk",
+    size: "10.3 MB",
+    latest: true,
+    changelog: [
+      "编辑器新增行号显示，随文本滚动对齐、光标定位准确",
+      "语法高亮增强：区分 JSON 键与字符串值、布尔/数字、运算符、标点、函数名",
+      "XML/HTML 标签与属性、YAML/CSS 属性名分别着色，主题配色对齐 One Dark",
+      "修复在根目录按返回键无法退出应用的问题（parentOf 在根返回 null）"
+    ]
+  },
+  {
     version: "0.6.0",
     code: 600,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.6.0.apk",
     size: "10.3 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "图片预览支持双指缩放、拖拽平移、双击放大/复位，缩放以手势位置为锚点",
       "列表与网格视图显示图片真实缩略图（采样解码 + 内存缓存，零新增依赖）",

@@ -83,11 +83,14 @@ class FileRepository {
         return if (ascending) base else base.reversed()
     }
 
-    /** 上级路径；到存储根返回 null */
+    /** 上级路径；已到存储根返回 null（此时应按系统返回键退出应用） */
     fun parentOf(path: String): String? {
-        val parent = File(path).parentFile ?: return null
         val root = storageRoot().absolutePath
-        return if (parent.absolutePath.length < root.length) root else parent.absolutePath
+        // 已在根目录时没有上级，避免 canGoUp 永远为 true 导致返回键无法退出
+        if (path == root) return null
+        val parent = File(path).parentFile ?: return null
+        // 父目录比根还浅时不再上溯；等于根时正常返回根
+        return if (parent.absolutePath.length < root.length) null else parent.absolutePath
     }
 
     /** 生成面包屑：从存储根到当前路径 */

@@ -45,10 +45,10 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             ./gradlew assembleDebug --no-daemon && exit 0
             echo "构建失败，第 $i 次重试（可能是 Maven 429 限流）..."
-            sleep 20
+            sleep 60
           done
           exit 1
 
@@ -61,10 +61,10 @@ jobs:
 
       - name: Build Release APK
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             ./gradlew assembleRelease --no-daemon && exit 0
             echo "构建失败，第 $i 次重试（可能是 Maven 429 限流）..."
-            sleep 20
+            sleep 60
           done
           exit 1
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.eslite.android.util.HighlightPalette
 import com.eslite.android.util.HighlightTransformation
 import com.eslite.android.util.Languages
+import com.eslite.android.util.LineNumberTransformation
 import com.eslite.android.util.SyntaxHighlighter
 import java.io.File
 
@@ -33,8 +34,13 @@ fun TextEditorScreen(
     // 按扩展名选语言，构造高亮转换器（仅语言/主题变化时重建）
     val ext = remember(state.path) { File(state.path).extension }
     val langDef = remember(ext) { Languages.forExtension(ext) }
-    val transformation = remember(langDef, palette) {
-        HighlightTransformation(langDef?.let { SyntaxHighlighter(it, palette) })
+    val gutterColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    val transformation = remember(langDef, palette, gutterColor) {
+        val highlight = HighlightTransformation(langDef?.let { SyntaxHighlighter(it, palette) })
+        LineNumberTransformation(
+            upstream = highlight,
+            gutterColor = gutterColor,
+        )
     }
     val langLabel = langDef?.label ?: "纯文本"
 
