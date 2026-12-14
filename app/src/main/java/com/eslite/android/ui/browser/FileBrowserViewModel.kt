@@ -85,6 +85,9 @@ data class FileBrowserUiState(
     val wrapLines: Boolean = false,
     // 预览 / 编辑
     val previewPath: String? = null,
+    // 当前预览所在目录的图片序列（用于左右滑动切换）
+    val previewPaths: List<String> = emptyList(),
+    val previewIndex: Int = -1,
     val editor: EditorState? = null,
     // 属性 / 收藏 / 垃圾清理
     val details: FileDetails? = null,
@@ -559,7 +562,29 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------------
 
     fun openPreview(path: String) {
-        _uiState.value = _uiState.value.copy(previewPath = path)
+        val s = _uiState.value
+        // 基于当前可见列表构建图片序列；分类图片视图本身即图片列表
+        val source = if (s.isSearching && s.searchResults.isNotEmpty()) s.searchResults else s.items
+        val imagePaths = source.filter { !it.isDirectory && it.category == FileCategory.IMAGE }
+            .map { it.path }
+        val index = imagePaths.indexOf(path)
+        _uiState.value = s.copy(
+            previewPath = path,
+            previewPaths = imagePaths,
+            previewIndex = if (index >= 0) index else 0,
+        )
+    }
+
+    /** 切换上一张(-1)/下一张(+1)，越界时保持不变 */
+    fun switchPreview(delta: Int) {
+        val s = _uiState.value
+        if (s.previewPaths.isEmpty()) return
+        val target = s.previewIndex + delta
+        if (target !in s.previewPaths.indices) return
+        _uiState.value = s.copy(
+            previewIndex = target,
+            previewPath = s.previewPaths[target],
+        )
     }
 
     fun closePreview() {

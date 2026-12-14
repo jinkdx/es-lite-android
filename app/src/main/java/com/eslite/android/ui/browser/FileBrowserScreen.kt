@@ -54,7 +54,16 @@ fun FileBrowserScreen(
 
     // 预览 / 编辑 / 垃圾清理屏作为覆盖层
     state.previewPath?.let { path ->
-        ImagePreviewScreen(path = path, onClose = { vm.closePreview() })
+        ImagePreviewScreen(
+            path = path,
+            onClose = { vm.closePreview() },
+            position = if (state.previewPaths.size > 1)
+                "${state.previewIndex + 1} / ${state.previewPaths.size}" else null,
+            hasPrev = state.previewIndex > 0,
+            hasNext = state.previewIndex >= 0 && state.previewIndex < state.previewPaths.size - 1,
+            onPrev = { vm.switchPreview(-1) },
+            onNext = { vm.switchPreview(1) },
+        )
         return
     }
     state.editor?.let { editor ->
@@ -72,7 +81,11 @@ fun FileBrowserScreen(
         return
     }
     if (state.junk.scanning || state.junk.result != null) {
-        JunkCleanScreen(state = state.junk, vm = vm)
+        JunkCleanScreen(
+            state = state.junk,
+            confirmDialog = state.confirmDialog,
+            vm = vm,
+        )
         return
     }
 
@@ -747,7 +760,21 @@ private fun InfoRow(label: String, value: String) {
 /** 垃圾清理界面 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JunkCleanScreen(state: JunkState, vm: FileBrowserViewModel) {
+private fun JunkCleanScreen(state: JunkState, confirmDialog: ConfirmDialog?, vm: FileBrowserViewModel) {
+    // 清理确认框必须在本覆盖层内渲染：本屏 return 后外层 HandleDialog 不会执行
+    if (confirmDialog is ConfirmDialog.CleanJunk) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("确认清理") },
+            text = { Text("确定删除选中的 ${state.selected.size} 个垃圾文件吗？此操作不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = { vm.cleanSelectedJunk() }) {
+                    Text("清理", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(

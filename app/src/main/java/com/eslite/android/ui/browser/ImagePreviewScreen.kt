@@ -6,12 +6,20 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,12 +52,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 全屏图片预览：解码按屏幕尺寸采样防 OOM，支持双击 / 双指缩放与拖拽平移 */
+/**
+ * 全屏图片预览：解码按屏幕尺寸采样防 OOM，支持双击 / 双指缩放与拖拽平移。
+ * 处于初始大小(1x)时，左右拖拽可切换上一张 / 下一张。
+ *
+ * 布局使用 Column：TopAppBar 占据独立顶部区域，与图片手势区上下分离，
+ * 避免原先重叠 Box 中图片手势层覆盖返回按钮导致点击失效。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImagePreviewScreen(
     path: String,
     onClose: () -> Unit,
+    position: String? = null,
+    hasPrev: Boolean = false,
+    hasNext: Boolean = false,
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
@@ -71,7 +90,7 @@ fun ImagePreviewScreen(
         if (result.getOrNull() == null && error == null) error = "无法解码该图片"
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         TopAppBar(
             title = {
                 Text(
@@ -86,18 +105,37 @@ fun ImagePreviewScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
                 }
             },
+            actions = {
+                if (position != null) {
+                    Text(
+                        position,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(end = 16.dp),
+                    )
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 titleContentColor = Color.White,
                 navigationIconContentColor = Color.White,
+                actionIconContentColor = Color.White,
             ),
         )
 
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // 图片区域独占剩余空间，与 TopAppBar 不重叠，返回键点击不会被手势层拦截
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
             when {
                 bitmap != null -> ZoomableImage(
                     bitmap = bitmap!!,
-                    modifier = Modifier.fillMaxSize().padding(top = 56.dp, bottom = 56.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    onPrev = onPrev,
+                    onNext = onNext,
+                    hasPrev = hasPrev,
+                    hasNext = hasNext,
                 )
                 error != null -> Text(
                     error!!,
@@ -107,15 +145,44 @@ fun ImagePreviewScreen(
                 )
                 else -> CircularProgressIndicator(color = Color.White)
             }
+
+            // 左右切换按钮：与滑动手势等价，便于精确点击
+            Row(
+                modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (hasPrev) {
+                    IconButton(onClick = onPrev) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "上一张",
+                            tint = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(48.dp))
+                }
+                if (hasNext) {
+                    IconButton(onClick = onNext) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "下一张",
+                            tint = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(48.dp))
+                }
+            }
         }
 
         bitmap?.let { bmp ->
             Text(
-                "${bmp.width} × ${bmp.height}   ·   双击放大 / 双指缩放 / 拖动平移",
+                "${bmp.width} × ${bmp.height}   ·   左右滑动切换 / 双击放大 / 双指缩放 / 拖动平移",
                 color = Color.White.copy(alpha = 0.7f),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
             )
         }
     }
@@ -124,19 +191,27 @@ fun ImagePreviewScreen(
 private const val MIN_SCALE = 1f
 private const val MAX_SCALE = 5f
 private const val DOUBLE_TAP_SCALE = 2f
+private const val SWIPE_THRESHOLD_PX = 120f
 
 /**
  * 可缩放图片。
  * - 缩放锚点取手势中心 / 双击位置，符合直觉；
- * - 平移范围被限制，缩放回 1x 时自动归位，避免图片被拖出屏幕后无法恢复。
+ * - 平移范围被限制，缩放回 1x 时自动归位，避免图片被拖出屏幕后无法恢复；
+ * - 当缩放为 1x 时，水平拖拽累计超过阈值触发上一张 / 下一张；放大后拖拽仅用于平移。
  */
 @Composable
 private fun ZoomableImage(
     bitmap: Bitmap,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    hasPrev: Boolean,
+    hasNext: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var scale by remember(bitmap) { mutableFloatStateOf(MIN_SCALE) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    var dragAccumX by remember(bitmap) { mutableFloatStateOf(0f) }
+    var swipeFired by remember(bitmap) { mutableStateOf(false) }
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier = modifier) {
@@ -162,6 +237,21 @@ private fun ZoomableImage(
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val oldScale = scale
                         val newScale = (oldScale * zoom).coerceIn(MIN_SCALE, MAX_SCALE)
+                        val atBase = oldScale <= MIN_SCALE + 0.01f && newScale <= MIN_SCALE + 0.01f
+
+                        // 仅在初始大小、且本次手势尚未触发切换时，累计水平拖拽
+                        if (atBase && !swipeFired) {
+                            dragAccumX += pan.x
+                            if (kotlin.math.abs(dragAccumX) >= SWIPE_THRESHOLD_PX) {
+                                if (dragAccumX < 0f) {
+                                    if (hasNext) onNext()
+                                } else {
+                                    if (hasPrev) onPrev()
+                                }
+                                swipeFired = true
+                            }
+                        }
+
                         var next = offset + pan
                         if (newScale != oldScale) {
                             val ratio = newScale / oldScale
@@ -179,6 +269,8 @@ private fun ZoomableImage(
                         if (scale > MIN_SCALE) {
                             scale = MIN_SCALE
                             offset = Offset.Zero
+                            dragAccumX = 0f
+                            swipeFired = false
                         } else {
                             val newScale = DOUBLE_TAP_SCALE
                             val ratio = newScale / scale
