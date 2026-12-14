@@ -17,10 +17,16 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
 
 /** 发送端状态 */
 data class SendState(
@@ -42,6 +48,7 @@ data class ReceiveState(
     val manualInput: String = "",
     val nearby: List<PeerDevice> = emptyList(),
     val discovering: Boolean = false,
+    val downloading: String? = null,
     val error: String? = null,
 )
 
@@ -216,6 +223,74 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
 
     fun setManualInput(value: String) {
         _receive.value = _receive.value.copy(manualInput = value)
+    }
+
+    /**
+     * 下载发送端的文件（WebView DownloadListener 触发）。
+     * url 形如 http://ip:port/download?i=N，文件名从响应头 Content-Disposition 解析。
+     */
+    fun downloadFile(url: String, contentDisposition: String? = null) {
+        viewModelScope.launch {
+            _receive.value = _receive.value.copy(downloading = "开始下载…", error = null)
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 15_000
+                    conn.readTimeout = 30_000
+                    conn.requestMethod = "GET"
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        conn.disconnect()
+                        "下载失败：服务器返回 $code"
+                    } else {
+                        val disposition = conn.getHeaderField("Content-Disposition")
+                        val rawName = com.eslite.android.util.fileNameFromContentDisposition(disposition)
+                            ?: com.eslite.android.util.fileNameFromContentDisposition(contentDisposition)
+                            ?: run {
+                                val i = url.substringAfter("i=", "0").substringBefore("&")
+                                "download_$i.bin"
+                            }
+                        val name = sanitizeDownloadName(rawName)
+                        val dir = uploadDir()
+                        if (!dir.exists()) dir.mkdirs()
+                        var dest = File(dir, name)
+                        var counter = 1
+                        while (dest.exists()) {
+                            val dot = name.lastIndexOf('.')
+                            val base = if (dot > 0) name.substring(0, dot) else name
+                            val ext = if (dot > 0) name.substring(dot) else ""
+                            dest = File(dir, "$base ($counter)$ext")
+                            counter++
+                        }
+                        conn.inputStream.use { input ->
+                            FileOutputStream(dest).use { out -> input.copyTo(out) }
+                        }
+                        conn.disconnect()
+                        // 通知媒体扫描，让下载的文件立即出现在相册/文件列表
+                        android.media.MediaScannerConnection.scanFile(
+                            app, arrayOf(dest.absolutePath), null, null
+                        )
+                        "已保存到 下载/ESLite/快传接收：$name"
+                    }
+                } catch (e: Exception) {
+                    "下载失败：${e.message ?: "未知错误"}"
+                }
+            }
+            _receive.value = _receive.value.copy(downloading = null)
+            _message.tryEmit(TransferMessage(result))
+        }
+    }
+
+    /** 下载文件名安全化：解码 + 去路径 + 去穿越，与发送端规则一致 */
+    private fun sanitizeDownloadName(name: String): String {
+        val decoded = try {
+            URLDecoder.decode(name, "UTF-8")
+        } catch (e: Exception) {
+            name
+        }
+        val base = decoded.substringAfterLast('/').substringAfterLast('\\')
+            .replace("..", "").trim()
+        return base.ifEmpty { "download.bin" }.take(180)
     }
 
     fun resetReceive() {

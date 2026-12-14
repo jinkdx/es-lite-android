@@ -58,6 +58,22 @@ private fun safeDecode(s: String): String = try {
     s
 }
 
+/** 从 Content-Disposition 响应头解析下载文件名，优先 RFC 5987 的 filename*=UTF-8''... */
+internal fun fileNameFromContentDisposition(header: String?): String? {
+    if (header.isNullOrBlank()) return null
+    val star = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+        .find(header)?.groupValues?.getOrNull(1)
+    if (!star.isNullOrBlank()) {
+        return safeDecode(star.trim().trim('"')).takeIf { it.isNotBlank() }
+    }
+    // 带引号：filename="xxx"；不带引号：filename=xxx（到分号或行尾）
+    val plain = Regex("filename=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+        .find(header)?.groupValues?.getOrNull(1)
+        ?: Regex("filename=([^;]+)", RegexOption.IGNORE_CASE)
+            .find(header)?.groupValues?.getOrNull(1)?.trim()
+    return plain?.takeIf { it.isNotBlank() }?.let { safeDecode(it) }
+}
+
 /** 上传文件名安全化：只取末段、去掉 ..、限制长度，防路径穿越 */
 internal fun sanitizeName(name: String): String {
     val base = name.substringAfterLast('/').substringAfterLast('\\')

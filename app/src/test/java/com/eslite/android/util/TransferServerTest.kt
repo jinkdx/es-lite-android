@@ -60,4 +60,15 @@ class TransferServerTest {
         repeat(10) { File(root, "f$it.txt").writeText("x") }
         assertEquals(3, expandShareFiles(listOf(root), max = 3).size)
     }
+
+    @Test
+    fun fileNameFromContentDisposition_parsesRfc5987AndPlain() {
+        assertEquals(
+            "报告 2024.pdf",
+            fileNameFromContentDisposition("attachment; filename=\"_\"; filename*=UTF-8''%E6%8A%A5%E5%91%8A%202024.pdf")
+        )
+        assertEquals("a.txt", fileNameFromContentDisposition("attachment; filename=\"a.txt\""))
+        assertEquals("notes.txt", fileNameFromContentDisposition("inline; filename=notes.txt; size=3"))
+        assertTrue(fileNameFromContentDisposition(null) == null)
+    }
 }

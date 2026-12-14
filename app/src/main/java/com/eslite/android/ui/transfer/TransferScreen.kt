@@ -1,11 +1,15 @@
 package com.eslite.android.ui.transfer
 
 import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -264,6 +268,17 @@ private fun ReceiveTab(
     var scanning by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
+    // WebView 上传：网页 <input type=file> 触发 onShowFileChooser，选好文件后回调给网页
+    var filePathCallback by remember {
+        mutableStateOf<ValueCallback<Array<Uri>>?>(null)
+    }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        filePathCallback?.onReceiveValue(uris.toTypedArray())
+        filePathCallback = null
+    }
+
     when {
         state.connectedUrl != null -> {
             // WebView 显示发送端的文件列表页面
@@ -274,20 +289,54 @@ private fun ReceiveTab(
                     Text("快传页面", Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall)
                 }
+                if (state.downloading != null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(state.downloading, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 AndroidView(
                     factory = {
                         WebView(it).apply {
                             webViewClient = WebViewClient()
-                            webChromeClient = WebChromeClient()
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onShowFileChooser(
+                                    webView: WebView?,
+                                    filePathCb: ValueCallback<Array<Uri>>?,
+                                    fileChooserParams: FileChooserParams?,
+                                ): Boolean {
+                                    filePathCallback?.onReceiveValue(null)
+                                    filePathCallback = filePathCb
+                                    try {
+                                        filePicker.launch(arrayOf("*/*"))
+                                    } catch (e: Exception) {
+                                        filePathCallback = null
+                                        filePathCb?.onReceiveValue(null)
+                                    }
+                                    return true
+                                }
+                            }
+                            // 点击下载链接时由 App 自己下载到接收目录，而非交给浏览器（否则点了没反应）
+                            setDownloadListener { url, _, contentDisposition, _, _ ->
+                                // 把响应头带过来供解析文件名：这里用 URL 中的 i 索引兜底，
+                                // 文件名优先走 downloadFile 内从响应头解析
+                                vm.downloadFile(url, contentDisposition)
+                            }
                             settings.javaScriptEnabled = true
                             settings.useWideViewPort = true
                             settings.loadWithOverviewMode = true
                             settings.cacheMode = WebSettings.LOAD_NO_CACHE
                             settings.domStorageEnabled = true
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
                         }
                     },
                     update = { it.loadUrl(state.connectedUrl) },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().weight(1f),
                 )
             }
         }

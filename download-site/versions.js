@@ -1,12 +1,25 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.14.1",
+    code: 1401,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.14.1.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "修复接收端点击「可下载文件」无反应的问题：WebView 现在由 App 接管下载，文件保存到 下载/ESLite/快传接收 并即时刷新媒体库",
+      "修复接收端上传按钮点不动的问题：网页选择文件现在可正确打开系统文件选择器并回传给发送端",
+      "快传页面新增下载进度提示，WebView 支持双指缩放"
+    ]
+  },
+  {
     version: "0.14.0",
     code: 1400,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.14.0.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "快传新增「局域网自动发现」：进入快传页即通过 UDP 广播自动扫描同一网络中的其他设备，类似原版 ES 的快传体验",
       "发送端自动广播本机 IP 与端口；接收端「接收文件」页直接列出附近设备，点击即连，无需扫码",
