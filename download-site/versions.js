@@ -1,12 +1,25 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.17.1",
+    code: 1701,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.17.1.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "修复已下载标记：下载完成后立即刷新列表，无需断开重连；已下载文件显示删除线并变浅色",
+      "修复文件名含 + / % 时下载标记与发送端不匹配的问题（去掉二次 URL 解码）",
+      "下载进度/附近设备刷新不再导致网页重载、打断传输"
+    ]
+  },
+  {
     version: "0.17.0",
     code: 1700,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.17.0.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "修复选文件模式确定按钮不可见：蓝底蓝字改为高对比文字，选中后可正常看到「确定(N)」",
       "接收端记住已下载文件（按文件名+大小），再次打开发送端列表时自动标记「已下载」或「NEW」新文件",

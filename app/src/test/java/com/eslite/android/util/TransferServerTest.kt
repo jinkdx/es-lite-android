@@ -119,6 +119,18 @@ class TransferServerTest {
     }
 
     @Test
+    fun downloadMark_keyUsesOnceDecodedName_evenWithPlusSign() {
+        // 发送端 URLEncoder 会把 "+" 编成 %2B，filename*=UTF-8'' 里空格编成 %20。
+        // 接收端只解码一次应还原为原始名 a+b.txt；若二次解码会把 + 变空格导致与网页 key 不符。
+        val originalName = "a+b.txt"
+        val disposition = "attachment; filename=\"a_b.txt\"; filename*=UTF-8''a%2Bb.txt"
+        val onceDecoded = fileNameFromContentDisposition(disposition)
+        assertEquals(originalName, onceDecoded)
+        // 网页 keyOf(f) = f.n + '|' + f.s，f.n 即发送端原始名
+        assertEquals("$originalName|99", downloadKey(onceDecoded!!, 99))
+    }
+
+    @Test
     fun fileNameFromContentDisposition_parsesRfc5987AndPlain() {
         assertEquals(
             "报告 2024.pdf",

@@ -72,6 +72,10 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     private val _message = MutableSharedFlow<TransferMessage>(extraBufferCapacity = 8)
     val message: SharedFlow<TransferMessage> = _message.asSharedFlow()
 
+    // 已下载标记版本号：每次新增标记后 +1，UI 据此立即重新注入网页（无需断开重连）
+    private val _downloadMarksVersion = MutableStateFlow(0)
+    val downloadMarksVersion: StateFlow<Int> = _downloadMarksVersion.asStateFlow()
+
     // 文件选择用途：false=作为初始共享集替换，true=运行中追加
     @Volatile
     var appendOnNextPick: Boolean = false
@@ -108,6 +112,8 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
         val set = loadDownloadMarks().toMutableSet()
         set.add(downloadKey(name, size))
         downloadPrefs.edit().putStringSet(KEY_DOWNLOAD_MARKS, set).apply()
+        // 通知 UI 立即把新标记注入网页，无需断开重连
+        _downloadMarksVersion.value = _downloadMarksVersion.value + 1
     }
 
     /**
@@ -340,8 +346,10 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
                             FileOutputStream(dest).use { out -> input.copyTo(out) }
                         }
                         conn.disconnect()
-                        // 记录已下载标识：用解析出的原始文件名 + 实际字节数，与发送端网页 key 对齐
-                        addDownloadMark(name, dest.length())
+                        // 记录已下载标识：用只解码一次的原始文件名（= 发送端 f.name）+ 实际字节数，
+                        // 与网页 keyOf(f)=f.n+'|'+f.s 严格对齐。切勿用二次解码的本地保存名 name。
+                        val markName = rawName.substringAfterLast('/').substringAfterLast('\\').trim()
+                        addDownloadMark(markName, dest.length())
                         // 通知媒体扫描，让下载的文件立即出现在相册/文件列表
                         android.media.MediaScannerConnection.scanFile(
                             app, arrayOf(dest.absolutePath), null, null

@@ -283,6 +283,19 @@ private fun ReceiveTab(
 ) {
     var scanning by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // 持有 WebView 引用，下载完成后立即注入已下载标记（无需断开重连）
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val marksVersion by vm.downloadMarksVersion.collectAsStateWithLifecycle()
+
+    // 下载成功后标记版本递增 → 立即把最新的已下载集合注入网页并重绘
+    LaunchedEffect(marksVersion) {
+        if (marksVersion > 0) {
+            webViewRef?.evaluateJavascript(
+                "javascript:if(window.setDownloaded)window.setDownloaded(${vm.downloadedJson()})",
+                null,
+            )
+        }
+    }
 
     // WebView 上传：网页 <input type=file> 触发 onShowFileChooser，选好文件后回调给网页
     var filePathCallback by remember {
@@ -317,6 +330,7 @@ private fun ReceiveTab(
                 AndroidView(
                     factory = {
                         WebView(it).apply {
+                            webViewRef = this
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
@@ -360,7 +374,10 @@ private fun ReceiveTab(
                             settings.displayZoomControls = false
                         }
                     },
-                    update = { it.loadUrl(state.connectedUrl) },
+                    // 仅在地址变化时加载，避免下载进度/附近设备刷新等重组导致页面重载、打断传输
+                    update = { wv ->
+                        if (wv.url != state.connectedUrl) wv.loadUrl(state.connectedUrl)
+                    },
                     modifier = Modifier.fillMaxSize().weight(1f),
                 )
             }

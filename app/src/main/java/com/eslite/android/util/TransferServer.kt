@@ -272,8 +272,13 @@ class TransferServer(
               list.forEach(function(f){
                 var a=document.createElement('a');
                 a.href='/download?i='+f.i;
-                var tag=downloaded[keyOf(f)]?' <b style="color:#2e7d32">已下载</b>':' <b style="color:#e65100">NEW</b>';
-                a.innerHTML='&#128196; '+esc(f.n)+' <small>'+f.d+'</small>'+tag;
+                var done=!!downloaded[keyOf(f)];
+                // 已下载：文件名加删除线并变浅色，方便一眼区分；标签保留正常颜色
+                var nameHtml=done
+                  ? '<span style="opacity:0.45;text-decoration:line-through">&#128196; '+esc(f.n)+' <small>'+f.d+'</small></span>'
+                  : '<span>&#128196; '+esc(f.n)+' <small>'+f.d+'</small></span>';
+                var tag=done?' <b style="color:#2e7d32">✓已下载</b>':' <b style="color:#e65100">NEW</b>';
+                a.innerHTML=nameHtml+tag;
                 box.appendChild(a);
               });
             }
