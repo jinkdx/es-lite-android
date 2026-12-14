@@ -1,12 +1,24 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.12.0",
+    code: 1200,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.12.0.apk",
+    size: "10.4 MB",
+    latest: true,
+    changelog: [
+      "应用详情新增「查看 APK 包内容」：列出包内所有文件/文件夹，文本类资源（xml/json/txt 等）可点击查看内容",
+      "修复应用详情信息过多导致操作按钮被挤出屏幕：详情内容改为可滚动"
+    ]
+  },
+  {
     version: "0.11.1",
     code: 1101,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.11.1.apk",
     size: "10.4 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "修复：文件页左上返回箭头在根目录无响应，现可返回首页",
       "修复：首页按返回键无法退出应用（退出确认框未渲染）",

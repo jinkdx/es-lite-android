@@ -81,6 +81,27 @@ class ZipRepositoryTest {
     }
 
     @Test
+    fun readZipEntryText_returnsContent() {
+        val src = tmp.newFolder("res")
+        write(File(src, "readme.txt"), "hello zip")
+        val zipPath = File(tmp.root, "text.zip").absolutePath
+        repo.compress(listOf(src.absolutePath), zipPath)
+
+        val result = repo.readZipEntryText(zipPath, "res/readme.txt")
+        assertTrue(result is OpResult.Success)
+        assertEquals("hello zip", (result as OpResult.Success).data)
+    }
+
+    @Test
+    fun readZipEntryText_missingEntry_fails() {
+        val src = tmp.newFolder("res2")
+        write(File(src, "a.txt"), "x")
+        val zipPath = File(tmp.root, "text2.zip").absolutePath
+        repo.compress(listOf(src.absolutePath), zipPath)
+        assertTrue(repo.readZipEntryText(zipPath, "nope.txt") is OpResult.Failure)
+    }
+
+    @Test
     fun extract_existingFile_renamedInsteadOfOverwrite() {
         val src = tmp.newFolder("src2")
         write(File(src, "dup.txt"), "new")

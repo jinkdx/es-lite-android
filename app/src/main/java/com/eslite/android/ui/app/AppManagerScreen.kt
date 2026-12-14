@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
@@ -24,10 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.MoreVert
@@ -59,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +94,8 @@ fun AppManagerScreen(
     // 详情弹窗打开时返回先关闭弹窗；搜索中返回先收起搜索；否则切回文件浏览
     BackHandler {
         when {
+            state.packageContent?.viewing != null -> vm.closePackageEntry()
+            state.packageContent != null -> vm.closePackageContent()
             state.selected != null -> vm.dismissSelect()
             searching && state.query.isNotEmpty() -> vm.setQuery("")
             searching -> searching = false
@@ -233,6 +241,7 @@ fun AppManagerScreen(
     }
 
     state.selected?.let { AppDetailDialog(app = it, vm = vm) }
+    state.packageContent?.let { PackageContentScreen(state = it, vm = vm) }
 }
 
 @Composable
@@ -298,7 +307,7 @@ private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 InfoRow("包名", app.packageName)
                 InfoRow("版本", "${app.versionName} (${app.versionCode})")
                 InfoRow("类型", if (app.isSystem) "系统应用" else "用户应用")
@@ -312,7 +321,7 @@ private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
                 PathRow("安装目录", app.apkDir)
                 PathRow("数据目录", app.dataDir)
                 Text(
-                    "＊ 数据目录内容需 root 权限才能打开；未 root 时仅显示路径",
+                    "＊ 数据目录需 root 才能打开，未 root 仅显示路径",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(start = 72.dp, top = 2.dp),
@@ -327,6 +336,7 @@ private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
                 Spacer(Modifier.size(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.size(4.dp))
+                ActionRow(Icons.Filled.Archive, "查看 APK 包内容", true) { vm.openPackageContent() }
                 ActionRow(Icons.AutoMirrored.Filled.Launch, "打开应用", app.hasLaunchIntent) { vm.launchSelected() }
                 ActionRow(Icons.Filled.Info, "应用详情", true) { vm.detailsSelected() }
                 ActionRow(Icons.Filled.Archive, "备份 APK 到下载目录", true) { vm.backupSelected() }
@@ -380,3 +390,109 @@ private fun ActionRow(
         else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** APK 包内容浏览界面：列出包内文件，文本类条目可点击查看内容 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PackageContentScreen(state: PackageContentState, vm: AppManagerViewModel) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("APK 包内容", style = MaterialTheme.typography.titleMedium)
+                        Text(state.appLabel, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = { vm.closePackageContent() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            )
+        },
+    ) { padding ->
+        when {
+            state.isLoading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.size(12.dp))
+                    Text("正在读取 APK 内容...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            state.entries.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("无法读取包内条目", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> Column(Modifier.fillMaxSize().padding(padding)) {
+                val files = state.entries.count { !it.isDirectory }
+                Text(
+                    "共 ${state.entries.size} 项 · $files 个文件（点击文本类文件可查看内容）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                HorizontalDivider()
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(state.entries, key = { it.name }) { entry ->
+                        val isText = !entry.isDirectory && TEXT_VIEW_EXTS.any { entry.name.lowercase().endsWith(it) }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = isText) { vm.viewPackageEntry(entry.name) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (entry.isDirectory) Icons.Filled.Folder
+                                else if (isText) Icons.Filled.Description else Icons.Filled.Archive,
+                                contentDescription = null,
+                                tint = if (entry.isDirectory) Color(0xFFFFA726)
+                                else if (isText) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!entry.isDirectory) {
+                                    Text(formatSize(entry.size), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (isText) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 56.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    // 文本内容预览弹窗
+    state.viewing?.let { (name, content) ->
+        AlertDialog(
+            onDismissRequest = { vm.closePackageEntry() },
+            title = { Text(name.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(name, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.size(8.dp))
+                    Text(content, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.closePackageEntry() }) { Text("关闭") } },
+        )
+    }
+}
+
+private val TEXT_VIEW_EXTS = listOf(
+    ".txt", ".md", ".json", ".xml", ".html", ".htm", ".css", ".js", ".properties",
+    ".ini", ".cfg", ".conf", ".yaml", ".yml", ".java", ".kt", ".py", ".sh", ".csv", ".log"
+)

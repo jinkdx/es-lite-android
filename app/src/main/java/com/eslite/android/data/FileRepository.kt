@@ -427,6 +427,22 @@ class FileRepository {
         count
     }
 
+    /**
+     * 读取 ZIP/APK 内某个文本条目的内容（用于查看应用包内文本资源）。
+     * 限制读取大小，避免超大文件导致 OOM；非文本或超限返回失败。
+     */
+    fun readZipEntryText(zipPath: String, entryName: String, maxBytes: Long = 1024L * 1024L): OpResult<String> = runCatchingIO {
+        ZipFile(zipPath).use { zip ->
+            val entry = zip.getEntry(entryName) ?: throw IOException("条目不存在：$entryName")
+            if (entry.isDirectory) throw IOException("这是一个文件夹")
+            if (entry.size > maxBytes) throw IOException("文件过大（${entry.size / 1024} KB），超过 1 MB 无法预览")
+            zip.getInputStream(entry).use { input ->
+                val bytes = input.readBytes()
+                String(bytes, Charsets.UTF_8)
+            }
+        }
+    }
+
     /** 目录条目名去重：重名时加 (2)(3) */
     private fun uniqueEntryName(name: String, used: MutableSet<String>): String {
         if (used.add(name)) return name

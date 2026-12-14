@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eslite.android.data.AppInfo
 import com.eslite.android.data.AppRepository
+import com.eslite.android.data.FileRepository
+import com.eslite.android.data.ZipEntryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +27,16 @@ enum class AppSort { NAME, SIZE, INSTALL_TIME }
 
 data class AppMessage(val text: String, val id: Long = System.currentTimeMillis())
 
+/** APK 包内容浏览状态 */
+data class PackageContentState(
+    val appLabel: String,
+    val apkPath: String,
+    val entries: List<ZipEntryInfo> = emptyList(),
+    val isLoading: Boolean = true,
+    /** 当前正在查看的文本条目：路径 -> 内容 */
+    val viewing: Pair<String, String>? = null,
+)
+
 data class AppManagerUiState(
     val apps: List<AppInfo> = emptyList(),
     val totalLoaded: Int = 0,
@@ -36,6 +48,7 @@ data class AppManagerUiState(
     val query: String = "",
     val selected: AppInfo? = null,
     val message: AppMessage? = null,
+    val packageContent: PackageContentState? = null,
 )
 
 /** 需要 Activity 侧执行的一次性意图 */
@@ -48,6 +61,7 @@ sealed class AppAction {
 
 class AppManagerViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = AppRepository(application)
+    private val fileRepo = FileRepository()
 
     private val _uiState = MutableStateFlow(AppManagerUiState())
     val uiState: StateFlow<AppManagerUiState> = _uiState.asStateFlow()
@@ -137,6 +151,63 @@ class AppManagerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun backupSelected() {
         _uiState.value.selected?.let { _action.tryEmit(AppAction.Backup(it)) }
+    }
+
+    // ------------------------------------------------------------------
+    // APK 包内容浏览（APK 本质是 ZIP，复用 FileRepository 的 zip 能力）
+    // ------------------------------------------------------------------
+
+    /** 打开选中应用的 APK 包内容 */
+    fun openPackageContent() {
+        val app = _uiState.value.selected ?: return
+        if (app.apkPath.isBlank()) { notify("无法获取该应用的 APK 路径", isError = true); return }
+        _uiState.value = _uiState.value.copy(
+            selected = null,
+            packageContent = PackageContentState(appLabel = app.label, apkPath = app.apkPath),
+        )
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { fileRepo.listZipEntries(app.apkPath) }
+            val current = _uiState.value.packageContent ?: return@launch
+            when (result) {
+                is com.eslite.android.data.OpResult.Success -> _uiState.value = _uiState.value.copy(
+                    packageContent = current.copy(entries = result.data, isLoading = false),
+                )
+                is com.eslite.android.data.OpResult.Failure -> {
+                    _uiState.value = _uiState.value.copy(packageContent = null)
+                    notify(result.message, isError = true)
+                }
+            }
+        }
+    }
+
+    fun closePackageContent() {
+        _uiState.value = _uiState.value.copy(packageContent = null)
+    }
+
+    /** 查看包内某个文本条目；二进制/超大文件会返回错误提示 */
+    fun viewPackageEntry(name: String) {
+        val content = _uiState.value.packageContent ?: return
+        if (content.viewing?.first == name) {
+            _uiState.value = _uiState.value.copy(packageContent = content.copy(viewing = null))
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                fileRepo.readZipEntryText(content.apkPath, name)
+            }
+            val current = _uiState.value.packageContent ?: return@launch
+            when (result) {
+                is com.eslite.android.data.OpResult.Success -> _uiState.value = _uiState.value.copy(
+                    packageContent = current.copy(viewing = name to result.data),
+                )
+                is com.eslite.android.data.OpResult.Failure -> notify(result.message, isError = true)
+            }
+        }
+    }
+
+    fun closePackageEntry() {
+        val content = _uiState.value.packageContent ?: return
+        _uiState.value = _uiState.value.copy(packageContent = content.copy(viewing = null))
     }
 
     /** 备份完成（或失败）后由 Activity 回调，刷新提示 */
