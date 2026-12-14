@@ -7,14 +7,29 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.eslite.android.data.FileCategory
+import com.eslite.android.data.FileItem
 import com.eslite.android.ui.app.AppAction
 import com.eslite.android.ui.app.AppManagerScreen
 import com.eslite.android.ui.app.AppManagerViewModel
 import com.eslite.android.ui.browser.FileBrowserScreen
 import com.eslite.android.ui.browser.FileBrowserViewModel
+import com.eslite.android.ui.home.HomeScreen
+import com.eslite.android.ui.home.HomeViewModel
 import com.eslite.android.ui.permission.PermissionScreen
 import com.eslite.android.ui.theme.ESLiteTheme
 import com.eslite.android.util.AppActions
@@ -32,8 +47,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** 顶层页面：文件浏览 / 应用管理 */
-private enum class TopScreen { FILES, APPS }
+/** 顶层页面：首页 / 文件浏览 / 应用管理 */
+private enum class TopScreen { HOME, FILES, APPS }
 
 @Composable
 private fun AppContent() {
@@ -42,8 +57,10 @@ private fun AppContent() {
     val state by viewModel.uiState.collectAsState()
     val appVm: AppManagerViewModel = viewModel()
     val appState by appVm.uiState.collectAsState()
+    val homeVm: HomeViewModel = viewModel()
+    val homeState by homeVm.uiState.collectAsState()
 
-    var screen by remember { mutableStateOf(TopScreen.FILES) }
+    var screen by remember { mutableStateOf(TopScreen.HOME) }
     var hasPermission by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
 
     // Android 6~10 的运行时权限
@@ -94,6 +111,14 @@ private fun AppContent() {
         viewModel.exitEvent.collect { activity?.finish() }
     }
 
+    // 进入首页时刷新聚合数据，并注入应用数/收藏数
+    LaunchedEffect(screen, appState.totalLoaded, state.favorites.size) {
+        if (screen == TopScreen.HOME && hasPermission) {
+            homeVm.load(state.showHidden)
+            homeVm.updateCounts(appState.totalLoaded, state.favorites.size)
+        }
+    }
+
     // 应用管理的一次性操作
     LaunchedEffect(Unit) {
         appVm.action.collect { action ->
@@ -123,27 +148,92 @@ private fun AppContent() {
         }
     }
 
-    when (screen) {
-        TopScreen.FILES -> {
-            val breadcrumbs = remember(state.currentPath) {
-                com.eslite.android.data.FileRepository().breadcrumbs(state.currentPath)
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = screen == TopScreen.HOME,
+                    onClick = { screen = TopScreen.HOME },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                    label = { Text("首页") },
+                )
+                NavigationBarItem(
+                    selected = screen == TopScreen.FILES,
+                    onClick = { screen = TopScreen.FILES },
+                    icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                    label = { Text("文件") },
+                )
+                NavigationBarItem(
+                    selected = screen == TopScreen.APPS,
+                    onClick = { screen = TopScreen.APPS },
+                    icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                    label = { Text("应用") },
+                )
             }
-            // 系统返回键 / 手势返回：逐层回退；仅在根目录（无层级可退）时弹出退出确认。
-            BackHandler { viewModel.handleBack() }
+        },
+    ) { padding ->
+        androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
+        when (screen) {
+            TopScreen.HOME -> {
+                // 首页按返回键：弹退出确认
+                BackHandler { viewModel.requestExit() }
+                HomeScreen(
+                    state = homeState,
+                    onOpenCategory = { category ->
+                        viewModel.enterCategory(category)
+                        screen = TopScreen.FILES
+                    },
+                    onOpenRecent = { item -> openRecent(item, viewModel) { screen = it } },
+                    onOpenJunk = {
+                        viewModel.scanJunk()
+                        screen = TopScreen.FILES
+                    },
+                    onOpenApps = { screen = TopScreen.APPS },
+                    onOpenFavorites = {
+                        viewModel.toggleFavoritesView()
+                        screen = TopScreen.FILES
+                    },
+                )
+            }
+            TopScreen.FILES -> {
+                val breadcrumbs = remember(state.currentPath) {
+                    com.eslite.android.data.FileRepository().breadcrumbs(state.currentPath)
+                }
+                // 系统返回键 / 手势返回：逐层回退；仅在根目录（无层级可退）时弹出退出确认。
+                BackHandler { viewModel.handleBack() }
 
-            FileBrowserScreen(
-                vm = viewModel,
-                state = state,
-                breadcrumbs = breadcrumbs,
-                canGoUp = viewModel.canGoUp(),
-                onOpenWith = { path ->
-                    FileOpener.openWith(context, path)?.let { intent -> activity?.startActivity(intent) }
-                },
-                onOpenAppManager = { screen = TopScreen.APPS },
-            )
+                FileBrowserScreen(
+                    vm = viewModel,
+                    state = state,
+                    breadcrumbs = breadcrumbs,
+                    canGoUp = viewModel.canGoUp(),
+                    onOpenWith = { path ->
+                        FileOpener.openWith(context, path)?.let { intent -> activity?.startActivity(intent) }
+                    },
+                    onOpenAppManager = { screen = TopScreen.APPS },
+                )
+            }
+            TopScreen.APPS -> {
+                AppManagerScreen(vm = appVm, state = appState, onBack = { screen = TopScreen.HOME })
+            }
         }
-        TopScreen.APPS -> {
-            AppManagerScreen(vm = appVm, state = appState, onBack = { screen = TopScreen.FILES })
         }
     }
+}
+
+/** 首页点击最近文件：图片进预览、可编辑文本进编辑器、目录进入、其余定位到所在目录 */
+private fun openRecent(item: FileItem, viewModel: FileBrowserViewModel, screenSetter: (TopScreen) -> Unit) {
+    when {
+        item.isDirectory -> viewModel.navigate(item.path)
+        item.category == FileCategory.IMAGE -> {
+            viewModel.navigate(java.io.File(item.path).parentFile?.absolutePath ?: "")
+            viewModel.openPreview(item.path)
+        }
+        item.isTextEditable -> {
+            viewModel.navigate(java.io.File(item.path).parentFile?.absolutePath ?: "")
+            viewModel.openEditor(item.path)
+        }
+        else -> viewModel.navigate(java.io.File(item.path).parentFile?.absolutePath ?: "")
+    }
+    screenSetter(TopScreen.FILES)
 }

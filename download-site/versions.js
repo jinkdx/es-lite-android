@@ -1,12 +1,26 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.10.0",
+    code: 1000,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.10.0.apk",
+    size: "10.4 MB",
+    latest: true,
+    changelog: [
+      "新增「首页」聚合页：内部存储用量一览（已用/可用进度条）、分类浏览快捷入口（图片/视频/音乐/文档/安装包/压缩包及数量）",
+      "首页新增最近文件列表（可直接打开图片/文本/目录）、快捷工具入口（垃圾清理/应用管理/我的收藏）",
+      "新增底部导航栏（首页/文件/应用），默认进入首页；首页返回键弹退出确认",
+      "向 ES 文件浏览器的门户式首页迈出第一步"
+    ]
+  },
+  {
     version: "0.9.4",
     code: 904,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.9.4.apk",
     size: "10.4 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "应用详情数据目录下方标注说明：内容需 root 权限才能打开，未 root 时仅显示路径"
     ]

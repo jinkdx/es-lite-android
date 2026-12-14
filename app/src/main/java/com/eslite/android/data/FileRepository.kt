@@ -30,6 +30,12 @@ data class FileDetails(
 /** 垃圾扫描结果 */
 data class JunkScanResult(val items: List<FileItem>, val totalSize: Long)
 
+/** 首页聚合数据：各分类文件数 + 最近修改的文件 */
+data class HomeSummary(
+    val categoryCounts: Map<FileCategory, Int>,
+    val recentFiles: List<FileItem>,
+)
+
 /** 文件系统访问层：列目录、导航、增删改查、搜索 */
 class FileRepository {
 
@@ -283,6 +289,49 @@ class FileRepository {
         }
         walk(root, 0)
         JunkScanResult(items = found, totalSize = found.sumOf { it.size })
+    }
+
+    // ------------------------------------------------------------------
+    // 首页聚合
+    // ------------------------------------------------------------------
+
+    /** 存储用量：总容量 / 已用 / 可用（基于内部存储根所在分区） */
+    fun storageUsage(): Triple<Long, Long, Long> = runCatching {
+        val stat = android.os.StatFs(storageRoot().absolutePath)
+        val total = stat.blockCountLong * stat.blockSizeLong
+        val available = stat.availableBlocksLong * stat.blockSizeLong
+        Triple(total, total - available, available)
+    }.getOrDefault(Triple(0L, 0L, 0L))
+
+    /**
+     * 首页聚合数据：各分类文件数与最近修改的文件。
+     * 复用统一遍历，限制深度与数量，跳过系统私有目录，避免卡顿。
+     */
+    fun homeSummary(recentLimit: Int = 8): HomeSummary {
+        val counts = mutableMapOf<FileCategory, Int>()
+        val recent = mutableListOf<FileItem>()
+        var visited = 0
+        val skipDirs = setOf("Android", ".android_secure")
+        fun walk(dir: File, depth: Int) {
+            if (depth > 5 || visited > 8000) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                visited++
+                if (visited > 8000) return
+                if (child.name.startsWith(".")) continue
+                if (child.isDirectory) {
+                    if (child.name in skipDirs) continue
+                    walk(child, depth + 1)
+                } else {
+                    val item = FileItem.from(child)
+                    counts[item.category] = (counts[item.category] ?: 0) + 1
+                    recent += item
+                }
+            }
+        }
+        walk(storageRoot(), 0)
+        val topRecent = recent.sortedByDescending { it.lastModified }.take(recentLimit)
+        return HomeSummary(counts.toMap(), topRecent)
     }
 
     // ------------------------------------------------------------------
