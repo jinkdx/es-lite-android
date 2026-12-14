@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 白色双向箭头（上传/下载），用作通知栏 small icon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.41,7.84L11,4.25L11,16H13V4.25L16.59,7.84L18,6.42L12,0.42L6,6.42L7.41,7.84ZM6,17.42L7.41,16.16L11,19.75V8H13V19.75L16.59,16.16L18,17.42L12,23.42L6,17.42Z" />
+</vector>

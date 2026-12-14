@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,6 +56,7 @@ fun HomeScreen(
     onOpenJunk: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenTransfer: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -80,6 +82,7 @@ fun HomeScreen(
             onJunk = onOpenJunk,
             onApps = onOpenApps,
             onFavorites = onOpenFavorites,
+            onTransfer = onOpenTransfer,
             appCount = state.appCount,
             favoriteCount = state.favoriteCount,
         )
@@ -183,15 +186,21 @@ private fun ToolRow(
     onJunk: () -> Unit,
     onApps: () -> Unit,
     onFavorites: () -> Unit,
+    onTransfer: () -> Unit,
     appCount: Int,
     favoriteCount: Int,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ToolCard("垃圾清理", Icons.Filled.CleaningServices, Modifier.weight(1f), onJunk, null)
-        ToolCard("应用管理", Icons.Filled.Apps, Modifier.weight(1f), onApps,
-            if (appCount > 0) "$appCount 个" else null)
-        ToolCard("我的收藏", Icons.Filled.Favorite, Modifier.weight(1f), onFavorites,
-            if (favoriteCount > 0) "$favoriteCount 项" else null)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolCard("垃圾清理", Icons.Filled.CleaningServices, Modifier.weight(1f), onJunk, null)
+            ToolCard("应用管理", Icons.Filled.Apps, Modifier.weight(1f), onApps,
+                if (appCount > 0) "$appCount 个" else null)
+            ToolCard("我的收藏", Icons.Filled.Favorite, Modifier.weight(1f), onFavorites,
+                if (favoriteCount > 0) "$favoriteCount 项" else null)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolCard("快传", Icons.Filled.SwapHoriz, Modifier.weight(1f), onTransfer, "免流量")
+        }
     }
 }
 

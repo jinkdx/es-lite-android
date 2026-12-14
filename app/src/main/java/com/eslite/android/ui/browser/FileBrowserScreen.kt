@@ -48,6 +48,7 @@ fun FileBrowserScreen(
     onOpenWith: (String) -> Unit,
     onOpenAppManager: () -> Unit,
     onBackToHome: () -> Unit,
+    onShareSelected: (List<String>) -> Unit = {},
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -177,6 +178,9 @@ fun FileBrowserScreen(
                         }
                         IconButton(onClick = { vm.showCompressDialog() }) {
                             Icon(Icons.Filled.FolderZip, contentDescription = "压缩")
+                        }
+                        IconButton(onClick = { onShareSelected(state.selected.toList()) }) {
+                            Icon(Icons.Filled.Share, contentDescription = "快传分享")
                         }
                         if (state.selected.size == 1) {
                             val path = state.selected.first()

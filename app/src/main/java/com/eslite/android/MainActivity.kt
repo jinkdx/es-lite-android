@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -34,6 +35,8 @@ import com.eslite.android.ui.browser.FileBrowserViewModel
 import com.eslite.android.ui.home.HomeScreen
 import com.eslite.android.ui.home.HomeViewModel
 import com.eslite.android.ui.permission.PermissionScreen
+import com.eslite.android.ui.transfer.TransferScreen
+import com.eslite.android.ui.transfer.TransferViewModel
 import com.eslite.android.ui.theme.ESLiteTheme
 import com.eslite.android.util.AppActions
 import com.eslite.android.util.FileOpener
@@ -50,8 +53,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** 顶层页面：首页 / 文件浏览 / 应用管理 */
-private enum class TopScreen { HOME, FILES, APPS }
+/** 顶层页面：首页 / 文件浏览 / 应用管理 / 快传 */
+private enum class TopScreen { HOME, FILES, APPS, TRANSFER }
 
 @Composable
 private fun AppContent() {
@@ -62,8 +65,10 @@ private fun AppContent() {
     val appState by appVm.uiState.collectAsState()
     val homeVm: HomeViewModel = viewModel()
     val homeState by homeVm.uiState.collectAsState()
+    val transferVm: TransferViewModel = viewModel()
 
     var screen by remember { mutableStateOf(TopScreen.HOME) }
+    var transferTab by remember { mutableStateOf(0) }
     var hasPermission by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
 
     // Android 6~10 的运行时权限
@@ -80,6 +85,26 @@ private fun AppContent() {
     val uninstallLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { appVm.reload() }
+
+    // 快传：相机 + WiFi（建热点/扫码）运行时权限
+    val transferPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { /* 用户拒绝时功能内会给出提示，不强制 */ }
+    val ensureTransferPermissions = {
+        val perms = mutableListOf<String>()
+        if (android.content.pm.PackageManager.PERMISSION_GRANTED !=
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA)) {
+            perms.add(android.Manifest.permission.CAMERA)
+        }
+        val wifiPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            android.Manifest.permission.NEARBY_WIFI_DEVICES
+        else android.Manifest.permission.ACCESS_FINE_LOCATION
+        if (android.content.pm.PackageManager.PERMISSION_GRANTED !=
+            androidx.core.content.ContextCompat.checkSelfPermission(context, wifiPerm)) {
+            perms.add(wifiPerm)
+        }
+        if (perms.isNotEmpty()) transferPermissionLauncher.launch(perms.toTypedArray())
+    }
 
     // 回到前台时重新检测权限（设置页授权后返回）
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -117,6 +142,18 @@ private fun AppContent() {
     // 文件页在根目录按返回键 → 回到首页
     LaunchedEffect(Unit) {
         viewModel.navigateHomeEvent.collect { screen = TopScreen.HOME }
+    }
+
+    // 快传一次性提示
+    LaunchedEffect(Unit) {
+        transferVm.message.collect { msg ->
+            android.widget.Toast.makeText(context, msg.text, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 进入快传页时申请相机/WiFi 权限
+    LaunchedEffect(screen) {
+        if (screen == TopScreen.TRANSFER) ensureTransferPermissions()
     }
 
     // 进入首页时刷新聚合数据，并注入应用数/收藏数
@@ -177,6 +214,12 @@ private fun AppContent() {
                     icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
                     label = { Text("应用") },
                 )
+                NavigationBarItem(
+                    selected = screen == TopScreen.TRANSFER,
+                    onClick = { screen = TopScreen.TRANSFER },
+                    icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null) },
+                    label = { Text("快传") },
+                )
             }
         },
     ) { padding ->
@@ -204,6 +247,10 @@ private fun AppContent() {
                         viewModel.toggleFavoritesView()
                         screen = TopScreen.FILES
                     },
+                    onOpenTransfer = {
+                        transferTab = 0
+                        screen = TopScreen.TRANSFER
+                    },
                 )
             }
             TopScreen.FILES -> {
@@ -223,10 +270,26 @@ private fun AppContent() {
                     },
                     onOpenAppManager = { screen = TopScreen.APPS },
                     onBackToHome = { screen = TopScreen.HOME },
+                    onShareSelected = { paths ->
+                        transferVm.setSelection(paths)
+                        transferTab = 0
+                        screen = TopScreen.TRANSFER
+                        android.widget.Toast.makeText(
+                            context, "已选择 ${paths.size} 项，点开始快传", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
                 )
             }
             TopScreen.APPS -> {
                 AppManagerScreen(vm = appVm, state = appState, onBack = { screen = TopScreen.HOME })
+            }
+            TopScreen.TRANSFER -> {
+                TransferScreen(
+                    vm = transferVm,
+                    initialTab = transferTab,
+                    onPickFiles = { screen = TopScreen.FILES },
+                    onBack = { screen = TopScreen.HOME },
+                )
             }
         }
         }
