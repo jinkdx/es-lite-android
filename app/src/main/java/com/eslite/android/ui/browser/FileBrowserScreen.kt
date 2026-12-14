@@ -46,6 +46,7 @@ fun FileBrowserScreen(
     breadcrumbs: List<Pair<String, String>>,
     canGoUp: Boolean,
     onOpenWith: (String) -> Unit,
+    onOpenAppManager: () -> Unit,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -250,6 +251,11 @@ fun FileBrowserScreen(
                                     text = { Text("垃圾清理") },
                                     leadingIcon = { Icon(Icons.Filled.CleaningServices, contentDescription = null) },
                                     onClick = { vm.scanJunk(); showOverflowMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("应用管理") },
+                                    leadingIcon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                                    onClick = { onOpenAppManager(); showOverflowMenu = false },
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(

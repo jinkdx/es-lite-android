@@ -1,0 +1,308 @@
+package com.eslite.android.ui.app
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Launch
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eslite.android.data.AppInfo
+import com.eslite.android.util.formatDate
+import com.eslite.android.util.formatSize
+
+/** 应用管理主界面 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppManagerScreen(
+    vm: AppManagerViewModel,
+    state: AppManagerUiState,
+    onBack: () -> Unit,
+) {
+    var searching by remember { mutableStateOf(false) }
+    var showFilterMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) { if (state.isLoading) vm.load() }
+    LaunchedEffect(state.message?.id) {
+        state.message?.let { snackbarHostState.showSnackbar(it.text); vm.consumeMessage() }
+    }
+
+    // 详情弹窗打开时返回先关闭弹窗；搜索中返回先收起搜索；否则切回文件浏览
+    BackHandler {
+        when {
+            state.selected != null -> vm.dismissSelect()
+            searching && state.query.isNotEmpty() -> vm.setQuery("")
+            searching -> searching = false
+            else -> onBack()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    if (searching) {
+                        OutlinedTextField(
+                            value = state.query,
+                            onValueChange = { vm.setQuery(it) },
+                            label = { Text("搜索应用") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text("应用管理")
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = {
+                        if (searching && state.query.isEmpty()) searching = false else onBack()
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (!searching) {
+                        IconButton(onClick = { searching = true }) {
+                            Icon(Icons.Filled.Search, contentDescription = "搜索")
+                        }
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
+                            }
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("按名称") },
+                                    onClick = { vm.setSort(AppSort.NAME); showSortMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("按大小") },
+                                    onClick = { vm.setSort(AppSort.SIZE); showSortMenu = false },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("按更新时间") },
+                                    onClick = { vm.setSort(AppSort.INSTALL_TIME); showSortMenu = false },
+                                )
+                            }
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // 筛选标签
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip2("用户应用", state.filter == AppFilter.USER) { vm.setFilter(AppFilter.USER) }
+                Spacer(Modifier.width(8.dp))
+                FilterChip2("系统应用", state.filter == AppFilter.SYSTEM) { vm.setFilter(AppFilter.SYSTEM) }
+                Spacer(Modifier.width(8.dp))
+                FilterChip2("全部", state.filter == AppFilter.ALL) { vm.setFilter(AppFilter.ALL) }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${state.apps.size} 个",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            when {
+                state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.size(12.dp))
+                        Text("正在读取应用列表...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                state.apps.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("没有符合条件的应用", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(state.apps, key = { it.packageName }) { app ->
+                        AppRow(app = app, onClick = { vm.select(app) })
+                    }
+                }
+            }
+        }
+    }
+
+    state.selected?.let { AppDetailDialog(app = it, vm = vm) }
+}
+
+@Composable
+private fun FilterChip2(label: String, selected: Boolean, onClick: () -> Unit) {
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+    )
+}
+
+@Composable
+private fun AppRow(app: AppInfo, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (app.icon != null) {
+            Image(
+                bitmap = app.icon.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Icon(Icons.Filled.Android, contentDescription = null, modifier = Modifier.size(44.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                app.packageName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${app.versionName}   ·   ${formatSize(app.apkSize)}   ·   ${if (app.isSystem) "系统" else "用户"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.dismissSelect() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (app.icon != null) {
+                    Image(
+                        bitmap = app.icon.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                InfoRow("包名", app.packageName)
+                InfoRow("版本", "${app.versionName} (${app.versionCode})")
+                InfoRow("类型", if (app.isSystem) "系统应用" else "用户应用")
+                InfoRow("大小", formatSize(app.apkSize))
+                InfoRow("安装时间", formatDate(app.firstInstallTime))
+                InfoRow("更新时间", formatDate(app.lastUpdateTime))
+                InfoRow("SDK", "min ${app.minSdk} / target ${app.targetSdk}")
+                Spacer(Modifier.size(8.dp))
+                Text("APK：${app.apkPath}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.size(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.size(4.dp))
+                ActionRow(Icons.AutoMirrored.Filled.Launch, "打开应用", app.hasLaunchIntent) { vm.launchSelected() }
+                ActionRow(Icons.Filled.Info, "应用详情", true) { vm.detailsSelected() }
+                ActionRow(Icons.Filled.Archive, "备份 APK 到下载目录", true) { vm.backupSelected() }
+                ActionRow(Icons.Filled.Delete, "卸载", !app.isSystem) { vm.uninstallSelected() }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.dismissSelect() }) { Text("关闭") } },
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null,
+            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = if (enabled) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
