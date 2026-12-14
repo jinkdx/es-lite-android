@@ -12,8 +12,11 @@ import com.eslite.android.data.OpResult
 import com.eslite.android.data.SortBy
 import com.eslite.android.data.ViewMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +38,7 @@ sealed class ConfirmDialog {
     data object NewFolder : ConfirmDialog()
     data object NewFile : ConfirmDialog()
     data object CleanJunk : ConfirmDialog()
+    data object Exit : ConfirmDialog()
 }
 
 /** 收藏项 */
@@ -76,6 +80,9 @@ data class FileBrowserUiState(
     val categoryMode: FileCategory? = null,
     // 隐藏文件
     val showHidden: Boolean = false,
+    // 编辑器显示选项
+    val showLineNumbers: Boolean = true,
+    val wrapLines: Boolean = false,
     // 预览 / 编辑
     val previewPath: String? = null,
     val editor: EditorState? = null,
@@ -96,9 +103,18 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val _uiState = MutableStateFlow(FileBrowserUiState())
     val uiState: StateFlow<FileBrowserUiState> = _uiState.asStateFlow()
 
+    // 退出应用的一次性事件（Activity 侧消费并 finish）
+    private val _exitEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val exitEvent: SharedFlow<Unit> = _exitEvent.asSharedFlow()
+
+    // 非根目录连续两次返回判定为退出：记录上一次返回时间（elapsedRealtime, 毫秒）
+    private var lastBackAt = 0L
+
     init {
         _uiState.value = _uiState.value.copy(
             showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
+            showLineNumbers = prefs.getBoolean(KEY_SHOW_LINE_NUMBERS, true),
+            wrapLines = prefs.getBoolean(KEY_WRAP_LINES, false),
             favorites = loadFavorites(),
         )
         navigate(repo.defaultPath())
@@ -107,6 +123,9 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         private const val KEY_SHOW_HIDDEN = "show_hidden"
         private const val KEY_FAVORITES = "favorites"
+        private const val KEY_SHOW_LINE_NUMBERS = "show_line_numbers"
+        private const val KEY_WRAP_LINES = "wrap_lines"
+        private const val DOUBLE_BACK_WINDOW_MS = 2000L
     }
 
     // ------------------------------------------------------------------
@@ -191,23 +210,23 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     fun canGoUp(): Boolean = repo.parentOf(_uiState.value.currentPath) != null
 
     // ------------------------------------------------------------------
-    // 系统返回键：按层级依次回退，避免一键退出应用
+    // 系统返回键：按层级依次回退；根目录 / 非根目录连续两次返回则弹出退出确认
     // ------------------------------------------------------------------
 
-    /** 当前是否存在可由应用内返回键消费的层级。 */
-    fun canHandleBack(): Boolean {
-        val s = _uiState.value
-        return s.confirmDialog != null || s.details != null || s.previewPath != null ||
-            s.editor != null || s.junk.scanning || s.junk.result != null ||
-            s.selectionMode || s.isSearching || s.showFavorites ||
-            s.categoryMode != null || canGoUp()
+    /** 请求退出：弹出确认对话框（由 Activity 消费 exitEvent 后真正 finish） */
+    fun requestExit() {
+        lastBackAt = 0L
+        _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.Exit)
     }
 
-    /**
-     * 处理系统返回键，逐层回退。
-     * @return true 表示已在应用内消费；false 表示已在根目录，可交还系统退出。
-     */
-    fun handleBack(): Boolean {
+    fun confirmExit() {
+        dismissDialog()
+        _exitEvent.tryEmit(Unit)
+    }
+
+    /** 处理系统返回键，逐层回退；返回值忽略，退出统一走确认对话框 */
+    fun handleBack() {
+        val now = android.os.SystemClock.elapsedRealtime()
         val s = _uiState.value
         when {
             s.confirmDialog != null -> dismissDialog()
@@ -219,10 +238,17 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             s.isSearching -> stopSearch()
             s.showFavorites -> closeFavoritesView()
             s.categoryMode != null -> exitCategory()
-            canGoUp() -> navigateUp()
-            else -> return false
+            canGoUp() -> {
+                // 非根目录：连续两次返回视为退出
+                if (now - lastBackAt <= DOUBLE_BACK_WINDOW_MS) {
+                    requestExit()
+                } else {
+                    lastBackAt = now
+                    navigateUp()
+                }
+            }
+            else -> requestExit() // 根目录单次返回即弹出退出确认
         }
-        return true
     }
 
     fun setSortBy(sortBy: SortBy) {
@@ -299,6 +325,22 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.value = _uiState.value.copy(showHidden = next)
         reloadCurrentView()
         notify(if (next) "已显示隐藏文件" else "已隐藏隐藏文件")
+    }
+
+    /** 编辑器行号开关（持久化） */
+    fun toggleShowLineNumbers() {
+        val next = !_uiState.value.showLineNumbers
+        prefs.edit().putBoolean(KEY_SHOW_LINE_NUMBERS, next).apply()
+        _uiState.value = _uiState.value.copy(showLineNumbers = next)
+        notify(if (next) "已显示行号" else "已隐藏行号")
+    }
+
+    /** 编辑器自动换行开关（持久化） */
+    fun toggleWrapLines() {
+        val next = !_uiState.value.wrapLines
+        prefs.edit().putBoolean(KEY_WRAP_LINES, next).apply()
+        _uiState.value = _uiState.value.copy(wrapLines = next)
+        notify(if (next) "已开启自动换行" else "已关闭自动换行")
     }
 
     // ------------------------------------------------------------------

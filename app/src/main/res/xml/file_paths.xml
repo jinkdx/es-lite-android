@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 外部存储（/storage/emulated/0 及其子目录） -->
+    <external-path name="external" path="." />
+    <!-- 应用私有目录，兜底 -->
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+</paths>

@@ -14,6 +14,7 @@ import com.eslite.android.ui.browser.FileBrowserScreen
 import com.eslite.android.ui.browser.FileBrowserViewModel
 import com.eslite.android.ui.permission.PermissionScreen
 import com.eslite.android.ui.theme.ESLiteTheme
+import com.eslite.android.util.FileOpener
 import com.eslite.android.util.PermissionUtils
 
 class MainActivity : ComponentActivity() {
@@ -76,16 +77,23 @@ private fun AppContent() {
         com.eslite.android.data.FileRepository().breadcrumbs(state.currentPath)
     }
 
-    // 系统返回键 / 手势返回：逐层回退而非直接退出应用。
-    // 放在最外层，覆盖图片预览、编辑器、垃圾清理等所有覆盖层。
-    BackHandler(enabled = viewModel.canHandleBack()) {
-        viewModel.handleBack()
+    // 退出确认事件：ViewModel 发出后真正结束 Activity
+    val activity = context as? ComponentActivity
+    LaunchedEffect(Unit) {
+        viewModel.exitEvent.collect { activity?.finish() }
     }
+
+    // 系统返回键 / 手势返回：逐层回退；根目录或连续两次返回弹出退出确认。
+    // 放在最外层，覆盖图片预览、编辑器、垃圾清理等所有覆盖层。
+    BackHandler { viewModel.handleBack() }
 
     FileBrowserScreen(
         vm = viewModel,
         state = state,
         breadcrumbs = breadcrumbs,
         canGoUp = viewModel.canGoUp(),
+        onOpenWith = { path ->
+            FileOpener.openWith(context, path)?.let { intent -> activity?.startActivity(intent) }
+        },
     )
 }

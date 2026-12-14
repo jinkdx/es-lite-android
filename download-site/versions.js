@@ -1,12 +1,26 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.7.1",
+    code: 701,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.7.1.apk",
+    size: "10.3 MB",
+    latest: true,
+    changelog: [
+      "退出确认：根目录返回或连续两次返回弹出确认，避免误触退出",
+      "文件新增「打开方式」：文本等文件可调用系统选择器用其他应用打开",
+      "编辑器新增行号显示开关与自动换行开关，设置持久化",
+      "修复返回层级与退出逻辑，交互更稳定"
+    ]
+  },
+  {
     version: "0.7.0",
     code: 700,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.7.0.apk",
     size: "10.3 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "编辑器新增行号显示，随文本滚动对齐、光标定位准确",
       "语法高亮增强：区分 JSON 键与字符串值、布尔/数字、运算符、标点、函数名",

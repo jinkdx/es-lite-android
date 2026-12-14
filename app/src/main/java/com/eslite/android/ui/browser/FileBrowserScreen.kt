@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
@@ -43,6 +44,7 @@ fun FileBrowserScreen(
     state: FileBrowserUiState,
     breadcrumbs: List<Pair<String, String>>,
     canGoUp: Boolean,
+    onOpenWith: (String) -> Unit,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -58,6 +60,11 @@ fun FileBrowserScreen(
     state.editor?.let { editor ->
         TextEditorScreen(
             state = editor,
+            showLineNumbers = state.showLineNumbers,
+            wrapLines = state.wrapLines,
+            onToggleLineNumbers = { vm.toggleShowLineNumbers() },
+            onToggleWrapLines = { vm.toggleWrapLines() },
+            onOpenWith = { onOpenWith(editor.path) },
             onContentChange = { vm.updateEditorContent(it) },
             onSave = { vm.saveEditor() },
             onClose = { vm.closeEditor() },
@@ -142,6 +149,12 @@ fun FileBrowserScreen(
                         if (state.selected.size == 1) {
                             val path = state.selected.first()
                             val name = path.substringAfterLast('/')
+                            val selectedItem = state.items.find { it.path == path }
+                            if (selectedItem != null && !selectedItem.isDirectory) {
+                                IconButton(onClick = { onOpenWith(path) }) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "打开方式")
+                                }
+                            }
                             IconButton(onClick = { vm.showDetails(path) }) {
                                 Icon(Icons.Filled.Info, contentDescription = "属性")
                             }
@@ -595,6 +608,13 @@ private fun HandleDialog(
                     Text("清理", color = MaterialTheme.colorScheme.error)
                 }
             },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
+        ConfirmDialog.Exit -> AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("退出 ES Lite") },
+            text = { Text("确定要退出应用吗？") },
+            confirmButton = { TextButton(onClick = { vm.confirmExit() }) { Text("退出") } },
             dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
         )
         null -> {}
