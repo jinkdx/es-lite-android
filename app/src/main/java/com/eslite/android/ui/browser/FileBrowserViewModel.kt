@@ -124,6 +124,10 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     private val _exitEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val exitEvent: SharedFlow<Unit> = _exitEvent.asSharedFlow()
 
+    // 返回到首页的一次性事件（文件页在根目录按返回键时发出）
+    private val _navigateHomeEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val navigateHomeEvent: SharedFlow<Unit> = _navigateHomeEvent.asSharedFlow()
+
     init {
         _uiState.value = _uiState.value.copy(
             showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
@@ -255,7 +259,7 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             s.showFavorites -> closeFavoritesView()
             s.categoryMode != null -> exitCategory()
             canGoUp() -> navigateUp()
-            else -> requestExit() // 根目录：无上层可退，弹退出确认
+            else -> _navigateHomeEvent.tryEmit(Unit) // 根目录：回到首页（首页才是退出点）
         }
     }
 

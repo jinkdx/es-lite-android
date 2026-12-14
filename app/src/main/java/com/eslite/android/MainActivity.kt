@@ -12,11 +12,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +28,7 @@ import com.eslite.android.data.FileItem
 import com.eslite.android.ui.app.AppAction
 import com.eslite.android.ui.app.AppManagerScreen
 import com.eslite.android.ui.app.AppManagerViewModel
+import com.eslite.android.ui.browser.ConfirmDialog
 import com.eslite.android.ui.browser.FileBrowserScreen
 import com.eslite.android.ui.browser.FileBrowserViewModel
 import com.eslite.android.ui.home.HomeScreen
@@ -111,6 +114,11 @@ private fun AppContent() {
         viewModel.exitEvent.collect { activity?.finish() }
     }
 
+    // 文件页在根目录按返回键 → 回到首页
+    LaunchedEffect(Unit) {
+        viewModel.navigateHomeEvent.collect { screen = TopScreen.HOME }
+    }
+
     // 进入首页时刷新聚合数据，并注入应用数/收藏数
     LaunchedEffect(screen, appState.totalLoaded, state.favorites.size) {
         if (screen == TopScreen.HOME && hasPermission) {
@@ -175,8 +183,11 @@ private fun AppContent() {
         androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
         when (screen) {
             TopScreen.HOME -> {
-                // 首页按返回键：弹退出确认
-                BackHandler { viewModel.requestExit() }
+                // 首页按返回键：弹出退出确认；已弹出时则关闭
+                BackHandler {
+                    if (state.confirmDialog != null) viewModel.dismissDialog()
+                    else viewModel.requestExit()
+                }
                 HomeScreen(
                     state = homeState,
                     onOpenCategory = { category ->
@@ -199,7 +210,7 @@ private fun AppContent() {
                 val breadcrumbs = remember(state.currentPath) {
                     com.eslite.android.data.FileRepository().breadcrumbs(state.currentPath)
                 }
-                // 系统返回键 / 手势返回：逐层回退；仅在根目录（无层级可退）时弹出退出确认。
+                // 系统返回键 / 手势返回：逐层回退；在根目录时回到首页（首页才是退出点）。
                 BackHandler { viewModel.handleBack() }
 
                 FileBrowserScreen(
@@ -211,6 +222,7 @@ private fun AppContent() {
                         FileOpener.openWith(context, path)?.let { intent -> activity?.startActivity(intent) }
                     },
                     onOpenAppManager = { screen = TopScreen.APPS },
+                    onBackToHome = { screen = TopScreen.HOME },
                 )
             }
             TopScreen.APPS -> {
@@ -218,6 +230,18 @@ private fun AppContent() {
             }
         }
         }
+    }
+
+    // 退出确认框放在顶层统一渲染：首页没有 HandleDialog，无法自行渲染该对话框。
+    // 菜单退出与首页返回键都通过设置 confirmDialog=Exit 触发这里。
+    if (state.confirmDialog is ConfirmDialog.Exit && screen != TopScreen.FILES) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDialog() },
+            title = { Text("退出 ES Lite") },
+            text = { Text("确定要退出应用吗？") },
+            confirmButton = { TextButton(onClick = { viewModel.confirmExit() }) { Text("退出") } },
+            dismissButton = { TextButton(onClick = { viewModel.dismissDialog() }) { Text("取消") } },
+        )
     }
 }
 

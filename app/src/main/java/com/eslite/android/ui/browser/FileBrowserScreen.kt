@@ -47,6 +47,7 @@ fun FileBrowserScreen(
     canGoUp: Boolean,
     onOpenWith: (String) -> Unit,
     onOpenAppManager: () -> Unit,
+    onBackToHome: () -> Unit,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -150,6 +151,7 @@ fun FileBrowserScreen(
                             state.showFavorites -> vm.closeFavoritesView()
                             state.categoryMode != null -> vm.exitCategory()
                             canGoUp -> vm.navigateUp()
+                            else -> onBackToHome() // 已在存储根目录：回到首页
                         }
                     }) {
                         Icon(
