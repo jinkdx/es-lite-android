@@ -1,12 +1,25 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.15.1",
+    code: 1501,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.15.1.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "快传共享列表支持运行中移除单个文件：每项右侧点 × 即可移除，接收端自动同步消失",
+      "修复运行中「清空」按钮不生效：现在可随时清空整个共享列表，接收端同步刷新",
+      "移除目录会连同其展开的文件一起从共享列表删除"
+    ]
+  },
+  {
     version: "0.15.0",
     code: 1500,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.15.0.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "快传运行中可随时点「添加文件」追加共享文件，无需停止重开",
       "接收端网页每 2 秒自动刷新文件列表，发送端新增的文件会实时出现，无需手动刷新或重连",

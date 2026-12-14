@@ -121,6 +121,29 @@ class TransferServer(
         return added
     }
 
+    /**
+     * 运行中移除共享文件：传入原始选择项（目录会展开），按绝对路径从共享列表移除。
+     * 返回实际移除的文件数量。
+     */
+    fun removeFiles(files: List<File>): Int {
+        val targets = expandShareFiles(files).map { it.absolutePath }.toHashSet()
+        if (targets.isEmpty()) return 0
+        var removed = 0
+        synchronized(filesLock) {
+            val before = flatFiles.size
+            flatFiles.removeAll { it.absolutePath in targets }
+            removed = before - flatFiles.size
+        }
+        return removed
+    }
+
+    /** 运行中清空整个共享列表，返回被移除的文件数量 */
+    fun clearFiles(): Int = synchronized(filesLock) {
+        val n = flatFiles.size
+        flatFiles.clear()
+        n
+    }
+
     @Volatile
     var port: Int = 0
         private set

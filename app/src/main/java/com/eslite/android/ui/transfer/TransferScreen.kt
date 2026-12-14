@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -39,6 +40,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
@@ -132,12 +134,12 @@ private fun SendTab(
                 Text(if (state.running) "添加文件" else "选择文件")
             }
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = { vm.clearSelection() }, enabled = state.selected.isNotEmpty() && !state.running) {
+            TextButton(onClick = { vm.clearSelection() }, enabled = state.selected.isNotEmpty()) {
                 Text("清空")
             }
         }
         if (state.running) {
-            Text("快传进行中，可随时点“添加文件”追加，接收端页面会自动出现新文件。",
+            Text("快传进行中，可追加、移除单个或清空文件，接收端页面会自动同步。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary)
         }
@@ -149,14 +151,19 @@ private fun SendTab(
         )
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(Modifier.height(120.dp)) {
+        LazyColumn(Modifier.height(160.dp)) {
             items(state.selected, key = { it.absolutePath }) { f ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(f.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(formatSize(if (f.isFile) f.length() else 0L),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { vm.removeSelected(f) }) {
+                        Icon(Icons.Filled.Close, "移除 ${f.name}",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }

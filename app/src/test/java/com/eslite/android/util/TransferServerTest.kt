@@ -74,6 +74,42 @@ class TransferServerTest {
         assertEquals(0, server.addFiles(listOf(a, b, dir)))
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun snapshotOf(server: TransferServer): List<File> {
+        val m = TransferServer::class.java.getDeclaredMethod("snapshot")
+        m.isAccessible = true
+        return m.invoke(server) as List<File>
+    }
+
+    @Test
+    fun removeFiles_expandsDirectoryAndDeduplicates() {
+        val a = tmp.newFile("a.txt")
+        val b = tmp.newFile("b.txt")
+        val dir = tmp.newFolder("dir")
+        File(dir, "c.txt").writeText("c")
+        val server = TransferServer(listOf(a, b, dir), tmp.newFolder("upload"), { })
+        assertEquals(3, snapshotOf(server).size)
+
+        // 移除目录：展开其内文件后按路径移除，应移除 c.txt 一项
+        assertEquals(1, server.removeFiles(listOf(dir)))
+        assertEquals(setOf("a.txt", "b.txt"), snapshotOf(server).map { it.name }.toSet())
+        // 重复移除：已无对应文件 -> 0
+        assertEquals(0, server.removeFiles(listOf(dir)))
+        // 移除单个文件
+        assertEquals(1, server.removeFiles(listOf(a)))
+        assertEquals(listOf("b.txt"), snapshotOf(server).map { it.name })
+    }
+
+    @Test
+    fun clearFiles_emptiesSharedList() {
+        val a = tmp.newFile("a.txt")
+        val b = tmp.newFile("b.txt")
+        val server = TransferServer(listOf(a, b), tmp.newFolder("upload"), { })
+        assertEquals(2, server.clearFiles())
+        assertTrue(snapshotOf(server).isEmpty())
+        assertEquals(0, server.clearFiles())
+    }
+
     @Test
     fun fileNameFromContentDisposition_parsesRfc5987AndPlain() {
         assertEquals(

@@ -82,6 +82,12 @@ object TransferController {
     /** 运行中追加共享文件，返回实际新增数量 */
     fun addFiles(files: List<File>): Int = server?.addFiles(files) ?: 0
 
+    /** 运行中移除共享文件（目录按展开后的绝对路径移除），返回实际移除数量 */
+    fun removeFiles(files: List<File>): Int = server?.removeFiles(files) ?: 0
+
+    /** 运行中清空共享列表，返回实际移除数量 */
+    fun clearFiles(): Int = server?.clearFiles() ?: 0
+
     fun stop() {
         server?.stop()
         server = null

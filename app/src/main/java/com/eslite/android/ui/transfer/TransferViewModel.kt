@@ -106,7 +106,25 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearSelection() {
-        _send.value = _send.value.copy(selected = emptyList())
+        val had = _send.value.selected.isNotEmpty()
+        _send.value = _send.value.copy(selected = emptyList(), error = null)
+        // 运行中同步清空服务端共享列表，接收端网页轮询后会自动清空下载列表
+        if (had && _send.value.running) {
+            val removed = TransferController.clearFiles()
+            _message.tryEmit(TransferMessage("已清空共享列表（$removed 项），接收端将自动刷新"))
+        }
+    }
+
+    /** 运行中移除单个共享项（目录会连同展开的文件一起移除），接收端自动同步 */
+    fun removeSelected(file: File) {
+        val cur = _send.value.selected.toMutableList()
+        val existed = cur.removeAll { it.absolutePath == file.absolutePath }
+        if (!existed) return
+        _send.value = _send.value.copy(selected = cur, error = null)
+        if (_send.value.running) {
+            val removed = TransferController.removeFiles(listOf(file))
+            _message.tryEmit(TransferMessage("已移除「${file.name}」（$removed 项），接收端将自动刷新"))
+        }
     }
 
     /** 用当前目录下全部文件作为共享集（快捷入口） */
