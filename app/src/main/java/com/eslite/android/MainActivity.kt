@@ -3,6 +3,7 @@ package com.eslite.android
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,6 +74,12 @@ private fun AppContent() {
 
     val breadcrumbs = remember(state.currentPath) {
         com.eslite.android.data.FileRepository().breadcrumbs(state.currentPath)
+    }
+
+    // 系统返回键 / 手势返回：逐层回退而非直接退出应用。
+    // 放在最外层，覆盖图片预览、编辑器、垃圾清理等所有覆盖层。
+    BackHandler(enabled = viewModel.canHandleBack()) {
+        viewModel.handleBack()
     }
 
     FileBrowserScreen(

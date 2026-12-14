@@ -190,6 +190,41 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
 
     fun canGoUp(): Boolean = repo.parentOf(_uiState.value.currentPath) != null
 
+    // ------------------------------------------------------------------
+    // 系统返回键：按层级依次回退，避免一键退出应用
+    // ------------------------------------------------------------------
+
+    /** 当前是否存在可由应用内返回键消费的层级。 */
+    fun canHandleBack(): Boolean {
+        val s = _uiState.value
+        return s.confirmDialog != null || s.details != null || s.previewPath != null ||
+            s.editor != null || s.junk.scanning || s.junk.result != null ||
+            s.selectionMode || s.isSearching || s.showFavorites ||
+            s.categoryMode != null || canGoUp()
+    }
+
+    /**
+     * 处理系统返回键，逐层回退。
+     * @return true 表示已在应用内消费；false 表示已在根目录，可交还系统退出。
+     */
+    fun handleBack(): Boolean {
+        val s = _uiState.value
+        when {
+            s.confirmDialog != null -> dismissDialog()
+            s.details != null -> closeDetails()
+            s.previewPath != null -> closePreview()
+            s.editor != null -> closeEditor()
+            s.junk.scanning || s.junk.result != null -> closeJunk()
+            s.selectionMode -> clearSelection()
+            s.isSearching -> stopSearch()
+            s.showFavorites -> closeFavoritesView()
+            s.categoryMode != null -> exitCategory()
+            canGoUp() -> navigateUp()
+            else -> return false
+        }
+        return true
+    }
+
     fun setSortBy(sortBy: SortBy) {
         _uiState.value = _uiState.value.copy(sortBy = sortBy)
         reloadCurrentView()

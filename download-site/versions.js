@@ -1,12 +1,26 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.6.0",
+    code: 600,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.6.0.apk",
+    size: "10.3 MB",
+    latest: true,
+    changelog: [
+      "图片预览支持双指缩放、拖拽平移、双击放大/复位，缩放以手势位置为锚点",
+      "列表与网格视图显示图片真实缩略图（采样解码 + 内存缓存，零新增依赖）",
+      "修复系统返回键/手势返回直接退出应用：改为逐层回退（预览 → 编辑 → 选择 → 搜索 → 上级目录）",
+      "返回优先级覆盖对话框、属性、垃圾清理、收藏与分类视图"
+    ]
+  },
+  {
     version: "0.5.0",
     code: 500,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.5.0.apk",
     size: "10.3 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "代码语法高亮：自实现零依赖，支持 Kotlin / Java / Python / JSON 等主流语言",
       "可编辑高亮编辑器：按扩展名识别语言，跟随系统深 / 浅主题",

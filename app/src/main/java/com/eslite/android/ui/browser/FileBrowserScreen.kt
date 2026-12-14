@@ -451,7 +451,11 @@ private fun FileRow(
                 .background(tint.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tint)
+            if (item.category == FileCategory.IMAGE) {
+                ImageThumbnail(item.path, modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(icon, contentDescription = null, tint = tint)
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -503,7 +507,11 @@ private fun FileGridItem(
                 .background(tint.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(32.dp))
+            if (item.category == FileCategory.IMAGE) {
+                ImageThumbnail(item.path, modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(32.dp))
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
