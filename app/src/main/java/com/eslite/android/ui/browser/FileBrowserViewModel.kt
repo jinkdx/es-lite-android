@@ -10,6 +10,7 @@ import com.eslite.android.data.FileRepository
 import com.eslite.android.data.JunkScanResult
 import com.eslite.android.data.OpResult
 import com.eslite.android.data.SortBy
+import com.eslite.android.data.ZipEntryInfo
 import com.eslite.android.data.ViewMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +40,18 @@ sealed class ConfirmDialog {
     data object NewFile : ConfirmDialog()
     data object CleanJunk : ConfirmDialog()
     data object Exit : ConfirmDialog()
+    /** 压缩：把选中的 paths 打包，zipName 为输入的压缩包名 */
+    data class Compress(val paths: List<String>, val zipName: String) : ConfirmDialog()
+    /** 解压：把 zipPath 解压到当前目录 */
+    data class Extract(val zipPath: String) : ConfirmDialog()
 }
+
+/** 压缩包预览状态 */
+data class ArchiveState(
+    val zipPath: String,
+    val entries: List<ZipEntryInfo> = emptyList(),
+    val isLoading: Boolean = true,
+)
 
 /** 收藏项 */
 data class Favorite(val path: String, val name: String, val isDirectory: Boolean)
@@ -94,6 +106,8 @@ data class FileBrowserUiState(
     val favorites: List<Favorite> = emptyList(),
     val showFavorites: Boolean = false,
     val junk: JunkState = JunkState(),
+    // ZIP 压缩包
+    val archive: ArchiveState? = null,
     // 对话框 / 消息
     val confirmDialog: ConfirmDialog? = null,
     val message: UiMessage? = null,
@@ -235,6 +249,7 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             s.previewPath != null -> closePreview()
             s.editor != null -> closeEditor()
             s.junk.scanning || s.junk.result != null -> closeJunk()
+            s.archive != null -> closeArchive()
             s.selectionMode -> clearSelection()
             s.isSearching -> stopSearch()
             s.showFavorites -> closeFavoritesView()
@@ -391,10 +406,93 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             navigate(item.path)
         } else if (item.category == FileCategory.IMAGE) {
             openPreview(item.path)
+        } else if (item.extension == "zip") {
+            openArchive(item.path)
         } else if (item.isTextEditable) {
             openEditor(item.path)
         } else {
             notify("该文件类型暂不支持预览或编辑")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ZIP 压缩 / 解压
+    // ------------------------------------------------------------------
+
+    /** 打开压缩包预览：读取条目列表 */
+    fun openArchive(path: String) {
+        _uiState.value = _uiState.value.copy(archive = ArchiveState(zipPath = path, isLoading = true))
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.listZipEntries(path) }
+            when (result) {
+                is OpResult.Success -> _uiState.value = _uiState.value.copy(
+                    archive = ArchiveState(zipPath = path, entries = result.data, isLoading = false),
+                )
+                is OpResult.Failure -> {
+                    closeArchive()
+                    notify(result.message, isError = true)
+                }
+            }
+        }
+    }
+
+    fun closeArchive() {
+        _uiState.value = _uiState.value.copy(archive = null)
+    }
+
+    /** 请求压缩：弹出命名对话框，压缩包默认落在当前目录 */
+    fun showCompressDialog() {
+        val paths = _uiState.value.selected.toList()
+        if (paths.isEmpty()) { notify("请先选择要压缩的文件"); return }
+        val defaultName = if (paths.size == 1) File(paths.first()).nameWithoutExtension else "新建压缩包"
+        _uiState.value = _uiState.value.copy(
+            confirmDialog = ConfirmDialog.Compress(paths, defaultName),
+        )
+    }
+
+    /** 执行压缩：在当前目录生成 zip，完成后刷新并清除选择 */
+    fun compress(paths: List<String>, zipName: String) {
+        if (zipName.isBlank()) { notify("压缩包名称不能为空", isError = true); return }
+        val name = if (zipName.endsWith(".zip", ignoreCase = true)) zipName else "$zipName.zip"
+        val destDir = _uiState.value.currentPath
+        val zipPath = File(destDir, name).absolutePath
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            val result = withContext(Dispatchers.IO) { repo.compress(paths, zipPath) }
+            dismissDialog()
+            _uiState.value = _uiState.value.copy(selectionMode = false, selected = emptySet())
+            when (result) {
+                is OpResult.Success -> { notify("已压缩 ${paths.size} 项 → ${File(result.data).name}"); loadItems() }
+                is OpResult.Failure -> {
+                    _uiState.value = _uiState.value.copy(isLoading = false)
+                    notify(result.message, isError = true)
+                }
+            }
+        }
+    }
+
+    /** 请求解压：弹出确认对话框 */
+    fun showExtractDialog() {
+        val zipPath = _uiState.value.archive?.zipPath ?: return
+        _uiState.value = _uiState.value.copy(confirmDialog = ConfirmDialog.Extract(zipPath))
+    }
+
+    /** 执行解压：解压到压缩包所在目录 */
+    fun extract(zipPath: String) {
+        val destDir = File(zipPath).parentFile?.absolutePath ?: run {
+            notify("无法确定解压目录", isError = true); return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.extract(zipPath, destDir) }
+            dismissDialog()
+            when (result) {
+                is OpResult.Success -> {
+                    closeArchive()
+                    notify("已解压 ${result.data} 个文件到当前目录")
+                    loadItems()
+                }
+                is OpResult.Failure -> notify(result.message, isError = true)
+            }
         }
     }
 

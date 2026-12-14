@@ -93,6 +93,14 @@ fun FileBrowserScreen(
         )
         return
     }
+    state.archive?.let { archive ->
+        ArchiveScreen(
+            state = archive,
+            confirmDialog = state.confirmDialog,
+            vm = vm,
+        )
+        return
+    }
 
     // 一次性消息 → Snackbar
     LaunchedEffect(state.message?.id) {
@@ -106,6 +114,7 @@ fun FileBrowserScreen(
     LaunchedEffect(state.confirmDialog) {
         nameInput = when (val d = state.confirmDialog) {
             is ConfirmDialog.Rename -> d.currentName
+            is ConfirmDialog.Compress -> d.zipName
             else -> ""
         }
     }
@@ -163,6 +172,9 @@ fun FileBrowserScreen(
                         }
                         IconButton(onClick = { vm.showDeleteDialog() }) {
                             Icon(Icons.Filled.Delete, contentDescription = "删除")
+                        }
+                        IconButton(onClick = { vm.showCompressDialog() }) {
+                            Icon(Icons.Filled.FolderZip, contentDescription = "压缩")
                         }
                         if (state.selected.size == 1) {
                             val path = state.selected.first()
@@ -639,6 +651,37 @@ private fun HandleDialog(
             },
             dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
         )
+        is ConfirmDialog.Compress -> AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("压缩为 ZIP") },
+            text = {
+                Column {
+                    Text("将选中的 ${dialog.paths.size} 项压缩到当前目录，名称：")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = onNameChange,
+                        label = { Text("压缩包名称") },
+                        suffix = { Text(".zip") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (nameInput.isNotBlank()) vm.compress(dialog.paths, nameInput.trim())
+                }) { Text("压缩") }
+            },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
+        is ConfirmDialog.Extract -> AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("解压压缩包") },
+            text = { Text("将「${dialog.zipPath.substringAfterLast('/')}」中的文件解压到当前目录吗？同名文件会自动改名，不会覆盖。") },
+            confirmButton = { TextButton(onClick = { vm.extract(dialog.zipPath) }) { Text("解压") } },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
         ConfirmDialog.Exit -> AlertDialog(
             onDismissRequest = { vm.dismissDialog() },
             title = { Text("退出 ES Lite") },
@@ -869,6 +912,98 @@ private fun JunkCleanScreen(state: JunkState, confirmDialog: ConfirmDialog?, vm:
                             Icon(Icons.Filled.Delete, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text("清理选中 (${state.selected.size})")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** ZIP 压缩包内容预览 / 解压入口 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArchiveScreen(state: ArchiveState, confirmDialog: ConfirmDialog?, vm: FileBrowserViewModel) {
+    if (confirmDialog is ConfirmDialog.Extract) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissDialog() },
+            title = { Text("解压压缩包") },
+            text = { Text("将「${state.zipPath.substringAfterLast('/')}」中的文件解压到当前目录吗？同名文件会自动改名，不会覆盖。") },
+            confirmButton = { TextButton(onClick = { vm.extract(state.zipPath) }) { Text("解压") } },
+            dismissButton = { TextButton(onClick = { vm.dismissDialog() }) { Text("取消") } },
+        )
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("压缩包内容") },
+                navigationIcon = {
+                    IconButton(onClick = { vm.closeArchive() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (!state.isLoading && state.entries.isNotEmpty()) {
+                        IconButton(onClick = { vm.showExtractDialog() }) {
+                            Icon(Icons.Filled.Unarchive, contentDescription = "解压到当前目录")
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            if (!state.isLoading && state.entries.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { vm.showExtractDialog() },
+                    icon = { Icon(Icons.Filled.Unarchive, contentDescription = null) },
+                    text = { Text("解压到当前目录") },
+                )
+            }
+        },
+    ) { padding ->
+        when {
+            state.isLoading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text("正在读取压缩包...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            state.entries.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("压缩包为空或无法读取")
+            }
+            else -> {
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    val files = state.entries.count { !it.isDirectory }
+                    val dirs = state.entries.size - files
+                    Text(
+                        "共 ${state.entries.size} 项 · $files 个文件 · $dirs 个文件夹",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    HorizontalDivider()
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(state.entries, key = { it.name }) { entry ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    if (entry.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+                                    contentDescription = null,
+                                    tint = if (entry.isDirectory) Color(0xFFFFA726) else MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (!entry.isDirectory) {
+                                        Text(formatSize(entry.size), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 56.dp))
                         }
                     }
                 }

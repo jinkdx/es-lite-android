@@ -5,6 +5,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /** 文件操作结果 */
 sealed class OpResult<out T> {
@@ -34,6 +37,13 @@ data class JunkScanResult(val items: List<FileItem>, val totalSize: Long)
 data class HomeSummary(
     val categoryCounts: Map<FileCategory, Int>,
     val recentFiles: List<FileItem>,
+)
+
+/** ZIP 压缩包内的条目 */
+data class ZipEntryInfo(
+    val name: String,
+    val size: Long,
+    val isDirectory: Boolean,
 )
 
 /** 文件系统访问层：列目录、导航、增删改查、搜索 */
@@ -332,6 +342,118 @@ class FileRepository {
         walk(storageRoot(), 0)
         val topRecent = recent.sortedByDescending { it.lastModified }.take(recentLimit)
         return HomeSummary(counts.toMap(), topRecent)
+    }
+
+    // ------------------------------------------------------------------
+    // ZIP 压缩 / 解压
+    // ------------------------------------------------------------------
+
+    /**
+     * 把若干文件或目录压缩为一个 ZIP。
+     * ZIP 内以每个源条目的文件名为顶层名称；目录递归写入并保留层级。
+     * 返回生成的 ZIP 路径。
+     */
+    fun compress(sourcePaths: List<String>, zipPath: String): OpResult<String> = runCatchingIO {
+        val out = File(zipPath)
+        out.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("无法创建目标目录") }
+        val usedNames = mutableSetOf<String>()
+        ZipOutputStream(FileOutputStream(out)).use { zos ->
+            sourcePaths.forEach { srcPath ->
+                val src = File(srcPath)
+                if (!src.exists()) return@forEach
+                val topName = uniqueEntryName(src.name, usedNames)
+                if (src.isDirectory) {
+                    writeDirEntry(zos, src, topName)
+                } else {
+                    writeFileEntry(zos, src, topName)
+                }
+            }
+        }
+        out.absolutePath
+    }
+
+    /** 列出 ZIP 内条目（最多 500 条） */
+    fun listZipEntries(zipPath: String, limit: Int = 500): OpResult<List<ZipEntryInfo>> = runCatchingIO {
+        ZipFile(zipPath).use { zip ->
+            val result = mutableListOf<ZipEntryInfo>()
+            val entries = zip.entries()
+            while (entries.hasMoreElements() && result.size < limit) {
+                val e = entries.nextElement()
+                result += ZipEntryInfo(
+                    name = e.name,
+                    size = if (e.isDirectory) 0L else e.size,
+                    isDirectory = e.isDirectory,
+                )
+            }
+            result
+        }
+    }
+
+    /**
+     * 解压 ZIP 到指定目录，返回写入的文件数。
+     * 含 Zip Slip 防护：拒绝任何逃出目标目录的条目；对已存在文件追加 (2) 避免覆盖。
+     */
+    fun extract(zipPath: String, destDirPath: String): OpResult<Int> = runCatchingIO {
+        val destDir = File(destDirPath)
+        if (!destDir.exists() && !destDir.mkdirs()) throw IOException("无法创建解压目录")
+        val canonicalDest = destDir.canonicalPath
+        var count = 0
+        ZipFile(zipPath).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                val entryName = e.name
+                val target = File(destDir, entryName)
+
+                // Zip Slip 防护：条目解析后必须仍在目标目录内
+                val canonicalTarget = target.canonicalPath
+                if (canonicalTarget != canonicalDest && !canonicalTarget.startsWith(canonicalDest + File.separator)) {
+                    throw IOException("压缩包含不安全路径，已阻止：$entryName")
+                }
+                if (e.isDirectory) {
+                    if (!target.exists() && !target.mkdirs()) throw IOException("创建目录失败：$entryName")
+                    continue
+                }
+                target.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("创建父目录失败") }
+                val finalTarget = uniquePath(target)
+                zip.getInputStream(e).use { input ->
+                    FileOutputStream(finalTarget).use { output ->
+                        input.copyTo(output, bufferSize = 64 * 1024)
+                    }
+                }
+                count++
+            }
+        }
+        count
+    }
+
+    /** 目录条目名去重：重名时加 (2)(3) */
+    private fun uniqueEntryName(name: String, used: MutableSet<String>): String {
+        if (used.add(name)) return name
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var i = 2
+        while (true) {
+            val candidate = "$base ($i)$ext"
+            if (used.add(candidate)) return candidate
+            i++
+        }
+    }
+
+    private fun writeDirEntry(zos: ZipOutputStream, dir: File, entryName: String) {
+        zos.putNextEntry(ZipEntry("$entryName/"))
+        zos.closeEntry()
+        dir.listFiles()?.sortedBy { it.name }?.forEach { child ->
+            val childEntry = "$entryName/${child.name}"
+            if (child.isDirectory) writeDirEntry(zos, child, childEntry) else writeFileEntry(zos, child, childEntry)
+        }
+    }
+
+    private fun writeFileEntry(zos: ZipOutputStream, file: File, entryName: String) {
+        zos.putNextEntry(ZipEntry(entryName))
+        FileInputStream(file).use { it.copyTo(zos, bufferSize = 64 * 1024) }
+        zos.closeEntry()
     }
 
     // ------------------------------------------------------------------
