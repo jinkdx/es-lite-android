@@ -1,12 +1,24 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.9.1",
+    code: 901,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.9.1.apk",
+    size: "10.4 MB",
+    latest: true,
+    changelog: [
+      "修复「应用管理」只显示 ES Lite 自身的问题：Android 11+ 包可见性限制，新增 QUERY_ALL_PACKAGES 权限后可枚举全部已安装应用",
+      "现在可正常查看 / 筛选 / 搜索 / 备份 / 卸载设备上的所有应用"
+    ]
+  },
+  {
     version: "0.9.0",
     code: 900,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.9.0.apk",
     size: "10.3 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "新增「应用管理」：查看已安装应用，支持用户/系统/全部筛选、搜索、按名称/大小/时间排序",
       "应用详情：查看包名、版本、大小、安装/更新时间、SDK、APK 路径",
