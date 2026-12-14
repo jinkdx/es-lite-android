@@ -311,6 +311,12 @@ private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
                     color = MaterialTheme.colorScheme.primary)
                 PathRow("安装目录", app.apkDir)
                 PathRow("数据目录", app.dataDir)
+                Text(
+                    "＊ 数据目录内容需 root 权限才能打开；未 root 时仅显示路径",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.padding(start = 72.dp, top = 2.dp),
+                )
                 if (app.nativeLibraryDir.isNotBlank()) {
                     PathRow("原生库目录", app.nativeLibraryDir)
                 }

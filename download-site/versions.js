@@ -1,12 +1,23 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.9.4",
+    code: 904,
+    date: "2026-12-14",
+    file: "apks/ES-Lite-v0.9.4.apk",
+    size: "10.4 MB",
+    latest: true,
+    changelog: [
+      "应用详情数据目录下方标注说明：内容需 root 权限才能打开，未 root 时仅显示路径"
+    ]
+  },
+  {
     version: "0.9.3",
     code: 903,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.9.3.apk",
     size: "10.4 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "应用详情新增安装位置信息：安装目录、数据目录、原生库目录、APK 路径，长路径完整换行显示",
       "模块化应用列出所有拆分 APK 路径"
