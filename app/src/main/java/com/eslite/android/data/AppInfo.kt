@@ -20,4 +20,10 @@ data class AppInfo(
     val splitApkPaths: List<String> = emptyList(),
     /** 是否有可启动的入口 Activity */
     val hasLaunchIntent: Boolean = false,
+    /** APK 所在目录 */
+    val apkDir: String = "",
+    /** 应用数据目录（/data/data/包名） */
+    val dataDir: String = "",
+    /** 原生库目录 */
+    val nativeLibraryDir: String = "",
 )

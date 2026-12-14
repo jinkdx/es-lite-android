@@ -307,8 +307,17 @@ private fun AppDetailDialog(app: AppInfo, vm: AppManagerViewModel) {
                 InfoRow("更新时间", formatDate(app.lastUpdateTime))
                 InfoRow("SDK", "min ${app.minSdk} / target ${app.targetSdk}")
                 Spacer(Modifier.size(8.dp))
-                Text("APK：${app.apkPath}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("安装位置", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                PathRow("安装目录", app.apkDir)
+                PathRow("数据目录", app.dataDir)
+                if (app.nativeLibraryDir.isNotBlank()) {
+                    PathRow("原生库目录", app.nativeLibraryDir)
+                }
+                PathRow("APK 文件", app.apkPath)
+                if (app.splitApkPaths.isNotEmpty()) {
+                    app.splitApkPaths.forEachIndexed { idx, p -> PathRow("拆分 APK ${idx + 1}", p) }
+                }
                 Spacer(Modifier.size(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.size(4.dp))
@@ -329,6 +338,21 @@ private fun InfoRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
         Text(value, style = MaterialTheme.typography.bodySmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+/** 路径信息：完整换行显示，不省略（路径通常较长） */
+@Composable
+private fun PathRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+        Text(
+            value.ifBlank { "-" },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

@@ -39,6 +39,11 @@ class AppRepository(private val context: Context) {
         val label = runCatching { pm.getApplicationLabel(app).toString() }
             .getOrDefault(pkg.packageName)
         val apkPath = app.sourceDir ?: ""
+        val apkDir = apkPath.substringBeforeLast('/', "")
+        val dataDir = app.dataDir ?: ""
+        val nativeLibDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            app.nativeLibraryDir ?: ""
+        } else ""
         val apkSize = runCatching { apkSizeOf(app) }.getOrDefault(0L)
 
         val hasLaunch = pm.getLaunchIntentForPackage(pkg.packageName) != null
@@ -61,6 +66,9 @@ class AppRepository(private val context: Context) {
             icon = runCatching { app.loadIcon(pm) }.getOrNull()?.let { drawableToBitmap(it) },
             splitApkPaths = splits,
             hasLaunchIntent = hasLaunch,
+            apkDir = apkDir,
+            dataDir = dataDir,
+            nativeLibraryDir = nativeLibDir,
         )
     }
 
