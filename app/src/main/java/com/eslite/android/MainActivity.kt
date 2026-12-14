@@ -271,12 +271,17 @@ private fun AppContent() {
                     onOpenAppManager = { screen = TopScreen.APPS },
                     onBackToHome = { screen = TopScreen.HOME },
                     onShareSelected = { paths ->
-                        transferVm.setSelection(paths)
+                        val appending = transferVm.appendOnNextPick
+                        transferVm.appendOnNextPick = false
+                        if (appending) {
+                            transferVm.appendFiles(paths)
+                        } else {
+                            transferVm.setSelection(paths)
+                        }
                         transferTab = 0
                         screen = TopScreen.TRANSFER
-                        android.widget.Toast.makeText(
-                            context, "已选择 ${paths.size} 项，点开始快传", android.widget.Toast.LENGTH_SHORT
-                        ).show()
+                        val tip = if (appending) "已追加 ${paths.size} 项到共享列表" else "已选择 ${paths.size} 项，点开始快传"
+                        android.widget.Toast.makeText(context, tip, android.widget.Toast.LENGTH_SHORT).show()
                     },
                 )
             }

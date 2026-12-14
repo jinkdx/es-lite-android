@@ -80,6 +80,7 @@ fun TransferScreen(
 
     // 进入快传页即开启局域网发现，并定时剔除离线设备
     LaunchedEffect(Unit) {
+        vm.appendOnNextPick = false
         vm.startDiscovery()
         while (true) {
             kotlinx.coroutines.delay(3000)
@@ -124,13 +125,21 @@ private fun SendTab(
         Spacer(Modifier.height(12.dp))
 
         Row {
-            Button(onClick = onPickFiles, enabled = !state.running) {
-                Text("选择文件")
+            Button(onClick = {
+                vm.appendOnNextPick = state.running
+                onPickFiles()
+            }) {
+                Text(if (state.running) "添加文件" else "选择文件")
             }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { vm.clearSelection() }, enabled = state.selected.isNotEmpty() && !state.running) {
                 Text("清空")
             }
+        }
+        if (state.running) {
+            Text("快传进行中，可随时点“添加文件”追加，接收端页面会自动出现新文件。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(8.dp))
         Text(

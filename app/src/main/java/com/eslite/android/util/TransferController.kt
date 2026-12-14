@@ -79,6 +79,9 @@ object TransferController {
         return p
     }
 
+    /** 运行中追加共享文件，返回实际新增数量 */
+    fun addFiles(files: List<File>): Int = server?.addFiles(files) ?: 0
+
     fun stop() {
         server?.stop()
         server = null

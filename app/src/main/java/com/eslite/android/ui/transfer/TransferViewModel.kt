@@ -69,6 +69,10 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     private val _message = MutableSharedFlow<TransferMessage>(extraBufferCapacity = 8)
     val message: SharedFlow<TransferMessage> = _message.asSharedFlow()
 
+    // 文件选择用途：false=作为初始共享集替换，true=运行中追加
+    @Volatile
+    var appendOnNextPick: Boolean = false
+
     init {
         viewModelScope.launch {
             TransferController.records.collect { record ->
@@ -111,6 +115,28 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
             selected = files.map { File(it) }.distinctBy { it.absolutePath },
             error = null,
         )
+    }
+
+    /** 运行中追加共享文件：更新 UI 列表，并同步到已启动的 HTTP 服务，接收端网页会自动刷新 */
+    fun appendFiles(files: List<String>) {
+        val incoming = files.map { File(it) }
+        val cur = _send.value.selected.toMutableList()
+        val known = cur.map { it.absolutePath }.toHashSet()
+        var uiAdded = 0
+        for (f in incoming) {
+            if (known.add(f.absolutePath)) {
+                cur.add(f)
+                uiAdded++
+            }
+        }
+        _send.value = _send.value.copy(selected = cur, error = null)
+        val serverAdded = TransferController.addFiles(incoming)
+        val total = maxOf(uiAdded, serverAdded)
+        if (total > 0) {
+            _message.tryEmit(TransferMessage("已追加 $total 个文件，接收端将自动刷新"))
+        } else {
+            _message.tryEmit(TransferMessage("所选文件均已在共享列表中"))
+        }
     }
 
     fun startSending() {

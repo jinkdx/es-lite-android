@@ -92,10 +92,34 @@ class TransferServer(
     private val uploadDir: File,
     private val onRecord: (TransferRecord) -> Unit,
 ) {
-    private val flatFiles: List<File> = expandShareFiles(sharedFiles)
+    // 共享列表可变且线程安全：运行中可追加文件，网页端轮询 /files 实时同步
+    private val flatFiles: MutableList<File> = expandShareFiles(sharedFiles).toMutableList()
+    private val filesLock = Any()
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var pool: ExecutorService? = null
+
+    /** 共享列表快照，供渲染与下载按索引取用 */
+    private fun snapshot(): List<File> = synchronized(filesLock) { flatFiles.toList() }
+
+    /**
+     * 运行中追加共享文件：目录会递归展开，按绝对路径去重。
+     * 返回实际新增的文件数量。
+     */
+    fun addFiles(newFiles: List<File>): Int {
+        val expanded = expandShareFiles(newFiles)
+        var added = 0
+        synchronized(filesLock) {
+            val known = flatFiles.map { it.absolutePath }.toHashSet()
+            for (f in expanded) {
+                if (known.add(f.absolutePath)) {
+                    flatFiles.add(f)
+                    added++
+                }
+            }
+        }
+        return added
+    }
 
     @Volatile
     var port: Int = 0
@@ -163,6 +187,7 @@ class TransferServer(
 
             when {
                 method == "GET" && path == "/" -> respondIndex(output)
+                method == "GET" && path == "/files" -> respondFiles(output)
                 method == "GET" && path == "/download" -> respondDownload(output, query)
                 method == "POST" && path == "/upload" -> handleUpload(input, output, query, contentLength)
                 else -> respond404(output)
@@ -190,14 +215,31 @@ class TransferServer(
         sb.append("<div class=\"up\"><b>上传文件到本机</b><br><br>")
         sb.append("<input type=\"file\" id=\"f\" multiple><br><br>")
         sb.append("<button onclick=\"up()\">上传</button> <span id=\"s\"></span></div>")
-        sb.append("<h3>可下载文件 (${flatFiles.size})</h3>")
-        flatFiles.forEachIndexed { i, f ->
-            sb.append("<a href=\"/download?i=$i\">&#128196; ${escapeHtml(f.name)} ")
-            sb.append("<small>${formatBytes(f.length())}</small></a>")
-        }
+        sb.append("<h3>可下载文件 (<span id=\"cnt\">0</span>)</h3>")
+        sb.append("<div id=\"list\"></div>")
         sb.append(
             """
             <script>
+            var lastSig='';
+            function render(list){
+              var sig=list.map(function(f){return f.i+':'+f.n+':'+f.s;}).join('|');
+              if(sig===lastSig) return;
+              lastSig=sig;
+              document.getElementById('cnt').textContent=list.length;
+              var box=document.getElementById('list');
+              box.innerHTML='';
+              if(!list.length){box.innerHTML='<small>暂无文件</small>';return;}
+              list.forEach(function(f){
+                var a=document.createElement('a');
+                a.href='/download?i='+f.i;
+                a.innerHTML='&#128196; '+esc(f.n)+' <small>'+f.d+'</small>';
+                box.appendChild(a);
+              });
+            }
+            function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+            function poll(){
+              fetch('/files').then(function(r){return r.json()}).then(render).catch(function(){});
+            }
             function up(){
               var fs=document.getElementById('f').files, st=document.getElementById('s');
               if(!fs.length){st.textContent='请先选择文件';return;}
@@ -210,6 +252,7 @@ class TransferServer(
                 })(fs[i]);
               }
             }
+            poll(); setInterval(poll, 2000);
             </script>
             """.trimIndent()
         )
@@ -219,13 +262,33 @@ class TransferServer(
         out.write(bytes)
     }
 
+    /** 共享文件清单 JSON：i=索引, n=文件名, s=字节数, d=格式化大小。供网页轮询实时刷新 */
+    private fun respondFiles(out: OutputStream) {
+        val list = snapshot()
+        val sb = StringBuilder("[")
+        list.forEachIndexed { i, f ->
+            if (i > 0) sb.append(',')
+            sb.append("{\"i\":$i,\"n\":\"${jsonEscape(f.name)}\",")
+            sb.append("\"s\":${f.length()},\"d\":\"${formatBytes(f.length())}\"}")
+        }
+        sb.append(']')
+        val bytes = sb.toString().toByteArray(StandardCharsets.UTF_8)
+        writeHeaders(out, 200, "application/json; charset=utf-8", bytes.size)
+        out.write(bytes)
+    }
+
+    private fun jsonEscape(s: String): String = s
+        .replace("\\", "\\\\").replace("\"", "\\\"")
+        .replace("\n", "\\n").replace("\r", "\\r")
+
     private fun respondDownload(out: OutputStream, query: String) {
+        val files = snapshot()
         val idx = parseQuery(query)["i"]?.toIntOrNull() ?: -1
-        if (idx < 0 || idx >= flatFiles.size) {
+        if (idx < 0 || idx >= files.size) {
             respond404(out)
             return
         }
-        val file = flatFiles[idx]
+        val file = files[idx]
         if (!file.exists()) {
             respond404(out)
             return

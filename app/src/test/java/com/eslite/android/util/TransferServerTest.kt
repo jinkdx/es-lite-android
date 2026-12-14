@@ -62,6 +62,19 @@ class TransferServerTest {
     }
 
     @Test
+    fun addFiles_appendsAndDeduplicatesByPath() {
+        val a = tmp.newFile("a.txt")
+        val b = tmp.newFile("b.txt")
+        val server = TransferServer(listOf(a), tmp.newFolder("upload"), { })
+        // 重复 a 不再计入，b 新增；目录内文件也会展开追加
+        val dir = tmp.newFolder("more")
+        File(dir, "c.txt").writeText("c")
+        assertEquals(2, server.addFiles(listOf(a, b, dir)))
+        // 再次追加全部，均已在列表 -> 0
+        assertEquals(0, server.addFiles(listOf(a, b, dir)))
+    }
+
+    @Test
     fun fileNameFromContentDisposition_parsesRfc5987AndPlain() {
         assertEquals(
             "报告 2024.pdf",
