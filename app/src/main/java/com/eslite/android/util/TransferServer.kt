@@ -74,6 +74,12 @@ internal fun fileNameFromContentDisposition(header: String?): String? {
     return plain?.takeIf { it.isNotBlank() }?.let { safeDecode(it) }
 }
 
+/**
+ * 已下载文件标识，与网页端 keyOf(f)（f.n+'|'+f.s）保持一致。
+ * 接收端下载成功后按此标识记录，再次打开发送端列表时标记「已下载 / NEW」。
+ */
+internal fun downloadKey(name: String, size: Long): String = "$name|$size"
+
 /** 上传文件名安全化：只取末段、去掉 ..、限制长度，防路径穿越 */
 internal fun sanitizeName(name: String): String {
     val base = name.substringAfterLast('/').substringAfterLast('\\')
@@ -244,8 +250,19 @@ class TransferServer(
             """
             <script>
             var lastSig='';
+            var downloaded={};
+            var lastList=[];
+            // 由接收端注入已下载标识集合（name|size）
+            window.setDownloaded=function(arr){
+              downloaded={};
+              for(var i=0;i<arr.length;i++) downloaded[arr[i]]=1;
+              lastSig=''; render(lastList);
+            };
+            function keyOf(f){return f.n+'|'+f.s;}
             function render(list){
-              var sig=list.map(function(f){return f.i+':'+f.n+':'+f.s;}).join('|');
+              lastList=list;
+              var dl=Object.keys(downloaded).sort().join(',');
+              var sig=list.map(function(f){return f.i+':'+f.n+':'+f.s;}).join('|')+'#'+dl;
               if(sig===lastSig) return;
               lastSig=sig;
               document.getElementById('cnt').textContent=list.length;
@@ -255,7 +272,8 @@ class TransferServer(
               list.forEach(function(f){
                 var a=document.createElement('a');
                 a.href='/download?i='+f.i;
-                a.innerHTML='&#128196; '+esc(f.n)+' <small>'+f.d+'</small>';
+                var tag=downloaded[keyOf(f)]?' <b style="color:#2e7d32">已下载</b>':' <b style="color:#e65100">NEW</b>';
+                a.innerHTML='&#128196; '+esc(f.n)+' <small>'+f.d+'</small>'+tag;
                 box.appendChild(a);
               });
             }

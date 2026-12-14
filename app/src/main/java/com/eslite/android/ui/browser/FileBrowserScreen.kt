@@ -169,12 +169,21 @@ fun FileBrowserScreen(
                 },
                 actions = {
                     if (state.pickMode) {
-                        TextButton(onClick = { vm.selectAll() }) {
+                        TextButton(
+                            onClick = { vm.selectAll() },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
                             Text("全选")
                         }
                         TextButton(
                             onClick = { onPickConfirm(state.selected.toList()) },
                             enabled = state.selected.isNotEmpty(),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f),
+                            ),
                         ) {
                             Text("确定(${state.selected.size})")
                         }

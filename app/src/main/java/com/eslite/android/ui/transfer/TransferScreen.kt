@@ -317,7 +317,16 @@ private fun ReceiveTab(
                 AndroidView(
                     factory = {
                         WebView(it).apply {
-                            webViewClient = WebViewClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    // 注入本机已下载标识，网页据此标记「已下载 / NEW」
+                                    view?.evaluateJavascript(
+                                        "javascript:if(window.setDownloaded)window.setDownloaded(${vm.downloadedJson()})",
+                                        null,
+                                    )
+                                }
+                            }
                             webChromeClient = object : WebChromeClient() {
                                 override fun onShowFileChooser(
                                     webView: WebView?,

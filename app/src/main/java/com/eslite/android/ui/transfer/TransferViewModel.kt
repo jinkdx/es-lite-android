@@ -13,6 +13,7 @@ import com.eslite.android.util.ScannedPayload
 import com.eslite.android.util.TransferController
 import com.eslite.android.util.TransferRecord
 import com.eslite.android.util.WifiConnector
+import com.eslite.android.util.downloadKey
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -59,6 +60,8 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     private val app = application
     private val hotspotManager = HotspotManager(application)
     private val wifiConnector = WifiConnector(application)
+    // 已下载文件标识（文件名|大小）持久化，用于在发送端列表中标记已下载 / NEW
+    private val downloadPrefs = application.getSharedPreferences("eslite_transfer_downloads", Application.MODE_PRIVATE)
 
     private val _send = MutableStateFlow(SendState())
     val send: StateFlow<SendState> = _send.asStateFlow()
@@ -90,6 +93,33 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     private fun uploadDir(): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return File(base, "ESLite/快传接收")
+    }
+
+    // ---------------- 已下载标识（用于网页列表标记 NEW / 已下载） ----------------
+
+    companion object {
+        private const val KEY_DOWNLOAD_MARKS = "download_marks"
+    }
+
+    private fun loadDownloadMarks(): Set<String> =
+        downloadPrefs.getStringSet(KEY_DOWNLOAD_MARKS, null) ?: emptySet()
+
+    private fun addDownloadMark(name: String, size: Long) {
+        val set = loadDownloadMarks().toMutableSet()
+        set.add(downloadKey(name, size))
+        downloadPrefs.edit().putStringSet(KEY_DOWNLOAD_MARKS, set).apply()
+    }
+
+    /**
+     * 供 WebView 注入的已下载标识 JSON 数组。
+     * 用 stale 字段区分：key 里含特殊字符时 JS 端按字符串精确比较。
+     */
+    fun downloadedJson(): String {
+        val items = loadDownloadMarks().map { mark ->
+            // 手动 JSON 转义，避免引入 org.json 依赖
+            "\"" + mark.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        }
+        return "[" + items.joinToString(",") + "]"
     }
 
     // ---------------- 发送端 ----------------
@@ -310,6 +340,8 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
                             FileOutputStream(dest).use { out -> input.copyTo(out) }
                         }
                         conn.disconnect()
+                        // 记录已下载标识：用解析出的原始文件名 + 实际字节数，与发送端网页 key 对齐
+                        addDownloadMark(name, dest.length())
                         // 通知媒体扫描，让下载的文件立即出现在相册/文件列表
                         android.media.MediaScannerConnection.scanFile(
                             app, arrayOf(dest.absolutePath), null, null

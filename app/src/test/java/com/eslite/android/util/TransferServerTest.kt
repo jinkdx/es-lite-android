@@ -111,6 +111,14 @@ class TransferServerTest {
     }
 
     @Test
+    fun downloadKey_matchesWebPageFormat() {
+        assertEquals("报告.pdf|12345", downloadKey("报告.pdf", 12345))
+        assertEquals("a.txt|0", downloadKey("a.txt", 0))
+        // 文件名含 | 时仍与网页 keyOf（f.n+'|'+f.s）拼接方式一致
+        assertEquals("a|b.txt|7", downloadKey("a|b.txt", 7))
+    }
+
+    @Test
     fun fileNameFromContentDisposition_parsesRfc5987AndPlain() {
         assertEquals(
             "报告 2024.pdf",
