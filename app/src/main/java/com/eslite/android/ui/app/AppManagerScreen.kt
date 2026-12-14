@@ -1,6 +1,10 @@
 package com.eslite.android.ui.app
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eslite.android.data.AppInfo
@@ -166,6 +171,45 @@ fun AppManagerScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // 诊断条：帮助定位「只看到自身应用」的问题
+            if (!state.isLoading && state.apps.size <= 1) {
+                val context = LocalContext.current
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        "版本 v${com.eslite.android.BuildConfig.VERSION_NAME} · 系统读到全部应用 ${state.totalLoaded} 个 · 查询权限${if (state.permissionGranted) "已授予" else "未授予"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    if (state.totalLoaded > 2) {
+                        Text(
+                            "系统已读到全部应用，只是当前筛选下数量少。点上方「全部」标签即可查看系统应用。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    } else {
+                        Text(
+                            "系统只读到极少应用，说明权限被系统限制。若为小米/华为/OPPO/vivo 等机型，请到 设置 → 应用管理 → ES Lite → 权限，开启「读取应用列表 / 获取应用列表」后返回重试。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        TextButton(onClick = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            }
+                        }) { Text("前往应用设置") }
+                    }
+                }
             }
 
             when {

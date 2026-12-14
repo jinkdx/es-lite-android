@@ -1,6 +1,8 @@
 package com.eslite.android.ui.app
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eslite.android.data.AppInfo
@@ -25,6 +27,8 @@ data class AppMessage(val text: String, val id: Long = System.currentTimeMillis(
 
 data class AppManagerUiState(
     val apps: List<AppInfo> = emptyList(),
+    val totalLoaded: Int = 0,
+    val permissionGranted: Boolean = false,
     val isLoading: Boolean = true,
     val filter: AppFilter = AppFilter.USER,
     val sort: AppSort = AppSort.NAME,
@@ -57,8 +61,17 @@ class AppManagerViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.value = _uiState.value.copy(isLoading = true)
         viewModelScope.launch {
             val apps = withContext(Dispatchers.IO) { repo.listInstalledApps(includeSystem = true) }
+            val granted = withContext(Dispatchers.IO) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    getApplication(), Manifest.permission.QUERY_ALL_PACKAGES
+                ) == PackageManager.PERMISSION_GRANTED
+            }
             allApps = apps
-            _uiState.value = _uiState.value.copy(isLoading = false)
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                totalLoaded = apps.size,
+                permissionGranted = granted,
+            )
             applyFilters()
         }
     }
