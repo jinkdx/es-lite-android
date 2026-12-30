@@ -1,12 +1,25 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.18.0",
+    code: 1800,
+    date: "2026-12-30",
+    file: "apks/ES-Lite-v0.18.0.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "文本编辑器新增查找/替换：实时高亮命中、上一处/下一处跳转、区分大小写与全词匹配、替换当前/全部替换",
+      "新增代码折叠：花括号（Kotlin/Java/JS/JSON/C/Go 等）与缩进块（Python/YAML），保留原始行号，点击占位行即展开",
+      "菜单支持折叠/展开当前块、折叠全部、展开全部；零新增依赖"
+    ]
+  },
+  {
     version: "0.17.1",
     code: 1701,
     date: "2026-12-14",
     file: "apks/ES-Lite-v0.17.1.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "修复已下载标记：下载完成后立即刷新列表，无需断开重连；已下载文件显示删除线并变浅色",
       "修复文件名含 + / % 时下载标记与发送端不匹配的问题（去掉二次 URL 解码）",
