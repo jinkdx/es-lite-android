@@ -153,14 +153,23 @@ class FileRepository {
         target.absolutePath
     }
 
-    /** 重命名（同目录内） */
+    /** 重命名（同目录内），renameTo 失败时退回 NIO move / 复制+删除 */
     fun rename(path: String, newName: String): OpResult<String> = runCatchingIO {
         if (newName.isBlank()) throw IOException("名称不能为空")
         if (newName.contains(File.separatorChar) || newName.contains('/')) throw IOException("名称不能包含路径分隔符")
         val src = File(path)
+        if (!src.exists()) throw IOException("文件不存在")
+        if (newName == src.name) return@runCatchingIO src.absolutePath
         val target = File(src.parentFile, newName)
         if (target.exists()) throw IOException("同名文件已存在")
-        if (!src.renameTo(target)) throw IOException("重命名失败（可能跨存储或权限不足）")
+        if (!src.renameTo(target)) {
+            runCatching { java.nio.file.Files.move(src.toPath(), target.toPath()) }
+                .onFailure {
+                    if (src.isDirectory) throw IOException("重命名失败（可能权限不足）")
+                    src.copyTo(target)
+                    if (!src.delete()) throw IOException("重命名失败：已复制但无法删除原文件")
+                }
+        }
         target.absolutePath
     }
 

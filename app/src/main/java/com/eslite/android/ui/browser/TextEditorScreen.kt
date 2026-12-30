@@ -1,5 +1,6 @@
 package com.eslite.android.ui.browser
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
@@ -84,6 +87,7 @@ fun TextEditorScreen(
     onOpenWith: () -> Unit,
     onContentChange: (String) -> Unit,
     onSave: () -> Unit,
+    onRename: () -> Unit,
     onClose: () -> Unit,
 ) {
     val darkTheme = isSystemInDarkTheme()
@@ -94,8 +98,9 @@ fun TextEditorScreen(
     val langDef = remember(ext) { Languages.forExtension(ext) }
     val gutterColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
 
-    // 使用 TextFieldValue 以控制光标（查找跳转、点击折叠占位行展开）
+    // 使用 TextFieldValue 以控制光标（查找跳转、点击折叠占位行展开、只读模式光标位置）
     var fieldValue by remember(state.path) { mutableStateOf(TextFieldValue(state.content)) }
+    var textLayout by remember(state.path) { mutableStateOf<TextLayoutResult?>(null) }
     LaunchedEffect(state.content) {
         if (fieldValue.text != state.content) {
             fieldValue = fieldValue.copy(
@@ -192,6 +197,25 @@ fun TextEditorScreen(
         )
     }
     val langLabel = langDef?.label ?: "纯文本"
+    // 只读模式下用于把原始光标偏移映射到变换后文本坐标，以便自绘光标
+    val readOnlyTransformed = remember(fieldValue.text, transformation, editMode) {
+        if (editMode) null else transformation.filter(AnnotatedString(fieldValue.text))
+    }
+
+    // 顶栏实时显示光标所在行列，只读模式也能明确看到当前位置
+    val caretOffset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+    val caretLine = lineIndexOf(fieldValue.text, caretOffset) + 1
+    val caretCol = caretOffset - lineStartOf(fieldValue.text, caretLine - 1) + 1
+    val statusText = buildString {
+        append(
+            when {
+                state.isDirty -> "$langLabel · 有未保存的更改"
+                editMode -> "$langLabel · 编辑中"
+                else -> "$langLabel · 只读"
+            }
+        )
+        append(" · 第 $caretLine 行, 第 $caretCol 列")
+    }
 
     var showMenu by remember { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
@@ -254,11 +278,7 @@ fun TextEditorScreen(
                         Column {
                             Text(File(state.path).name, maxLines = 1)
                             Text(
-                                when {
-                                    state.isDirty -> "$langLabel · 有未保存的更改"
-                                    editMode -> "$langLabel · 编辑中"
-                                    else -> "$langLabel · 只读"
-                                },
+                                statusText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.isDirty) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -338,6 +358,11 @@ fun TextEditorScreen(
                                     onClick = { foldedStarts = emptySet(); showMenu = false },
                                 )
                                 HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("重命名当前文件") },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                    onClick = { onRename(); showMenu = false },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("打开方式…") },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
@@ -472,15 +497,38 @@ fun TextEditorScreen(
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             visualTransformation = transformation,
+                            onTextLayout = { textLayout = it },
                             decorationBox = { innerTextField ->
-                                if (state.content.isEmpty()) {
-                                    Text(
-                                        "文件内容",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                Box {
+                                    if (state.content.isEmpty()) {
+                                        Text(
+                                            "文件内容",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    innerTextField()
+                                    // 只读模式不绘制光标，按变换后坐标自绘光标以指示当前位置
+                                    val layout = textLayout
+                                    val tr = readOnlyTransformed
+                                    if (layout != null && tr != null &&
+                                        tr.text.text.isNotEmpty() && fieldValue.selection.collapsed
+                                    ) {
+                                        val cursor = tr.offsetMapping.originalToTransformed(
+                                            fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                                        ).coerceIn(0, tr.text.text.length)
+                                        val rect = layout.getCursorRect(cursor)
+                                        val cursorColor = MaterialTheme.colorScheme.primary
+                                        Canvas(Modifier.matchParentSize()) {
+                                            drawLine(
+                                                color = cursorColor,
+                                                start = Offset(rect.left, rect.top),
+                                                end = Offset(rect.left, rect.bottom),
+                                                strokeWidth = 2.dp.toPx(),
+                                            )
+                                        }
+                                    }
                                 }
-                                innerTextField()
                             },
                         )
                     }

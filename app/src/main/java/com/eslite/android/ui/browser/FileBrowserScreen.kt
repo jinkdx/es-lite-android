@@ -37,6 +37,7 @@ import com.eslite.android.data.SortBy
 import com.eslite.android.data.ViewMode
 import com.eslite.android.util.formatDate
 import com.eslite.android.util.formatSize
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +57,7 @@ fun FileBrowserScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var nameInput by remember { mutableStateOf("") }
+    var itemMenu by remember { mutableStateOf<FileItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // 预览 / 编辑 / 垃圾清理屏作为覆盖层
@@ -85,6 +87,7 @@ fun FileBrowserScreen(
             onOpenWith = { onOpenWith(editor.path) },
             onContentChange = { vm.updateEditorContent(it) },
             onSave = { vm.saveEditor() },
+            onRename = { vm.showRenameDialog(editor.path, File(editor.path).name) },
             onClose = { vm.closeEditor() },
         )
         return
@@ -396,10 +399,55 @@ fun FileBrowserScreen(
                                 if (state.pickMode) vm.toggleSelection(it.path)
                                 else vm.enterSelection(it.path)
                             },
+                            onMoreClick = { itemMenu = it },
                         )
                     }
                 }
             }
+        }
+    }
+
+    // 单文件快捷菜单（无需先进入多选模式即可重命名/属性/删除等）
+    itemMenu?.let { item ->
+        DropdownMenu(expanded = true, onDismissRequest = { itemMenu = null }) {
+            DropdownMenuItem(
+                text = { Text("重命名") },
+                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                onClick = { vm.showRenameDialog(item.path, item.name); itemMenu = null },
+            )
+            DropdownMenuItem(
+                text = { Text("属性") },
+                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                onClick = { vm.showDetails(item.path); itemMenu = null },
+            )
+            DropdownMenuItem(
+                text = { Text(if (vm.isFavorite(item.path)) "取消收藏" else "收藏") },
+                leadingIcon = {
+                    Icon(
+                        if (vm.isFavorite(item.path)) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = null,
+                    )
+                },
+                onClick = { vm.toggleFavoriteByPath(item.path); itemMenu = null },
+            )
+            if (!item.isDirectory) {
+                DropdownMenuItem(
+                    text = { Text("打开方式…") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                    onClick = { onOpenWith(item.path); itemMenu = null },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("快传分享") },
+                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                onClick = { onShareSelected(listOf(item.path)); itemMenu = null },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("删除") },
+                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                onClick = { vm.delete(listOf(item.path)); itemMenu = null },
+            )
         }
     }
 
@@ -477,6 +525,7 @@ private fun FileList(
     selectionMode: Boolean,
     onClick: (FileItem) -> Unit,
     onLongClick: (FileItem) -> Unit,
+    onMoreClick: (FileItem) -> Unit,
 ) {
     if (viewMode == ViewMode.LIST) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -487,6 +536,7 @@ private fun FileList(
                     selectionMode = selectionMode,
                     onClick = { onClick(item) },
                     onLongClick = { onLongClick(item) },
+                    onMore = { onMoreClick(item) },
                 )
             }
         }
@@ -517,6 +567,7 @@ private fun FileRow(
     selectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val icon = categoryIcon(item.category)
     val tint = categoryTint(item.category)
@@ -561,8 +612,15 @@ private fun FileRow(
                 maxLines = 1,
             )
         }
-        if (!item.isDirectory && !selectionMode) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+        if (!selectionMode) {
+            IconButton(onClick = onMore, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "更多操作",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 70.dp))

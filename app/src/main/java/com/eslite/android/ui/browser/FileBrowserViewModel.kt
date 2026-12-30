@@ -638,7 +638,17 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             val result = withContext(Dispatchers.IO) { repo.rename(path, newName) }
             dismissDialog()
             when (result) {
-                is OpResult.Success -> { notify("已重命名为 $newName"); clearSelection(); loadItems() }
+                is OpResult.Success -> {
+                    notify("已重命名为 $newName")
+                    clearSelection()
+                    // 若正在编辑该文件，同步更新编辑器路径，避免保存回旧文件名
+                    _uiState.value.editor?.let { ed ->
+                        if (ed.path == path) {
+                            _uiState.value = _uiState.value.copy(editor = ed.copy(path = result.data))
+                        }
+                    }
+                    loadItems()
+                }
                 is OpResult.Failure -> notify(result.message, isError = true)
             }
         }
