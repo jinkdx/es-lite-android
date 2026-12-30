@@ -532,6 +532,30 @@ class LineNumberTransformation(
 }
 
 /**
+ * 包装变换链并缓存最近一次 filter 的偏移映射，供编辑器在 onTextLayout 中
+ * 获取与当前布局同源的映射，避免为只读光标重复执行全量语法高亮。
+ */
+class EditorVisualTransformation(
+    private val delegate: VisualTransformation,
+) : VisualTransformation {
+    @Volatile
+    private var lastOriginal: String? = null
+    @Volatile
+    private var lastMapping: OffsetMapping = OffsetMapping.Identity
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val out = delegate.filter(text)
+        lastOriginal = text.text
+        lastMapping = out.offsetMapping
+        return out
+    }
+
+    /** 仅当缓存映射对应的原文与当前原文一致时返回，否则应等待下一次布局 */
+    fun mappingFor(original: String): OffsetMapping? =
+        if (original == lastOriginal) lastMapping else null
+}
+
+/**
  * 编辑器统一视觉变换链：语法高亮 → 搜索命中 → 行号 → 折叠。
  * 语法高亮必须在链首，后续转换器均保留上游 spanStyles，避免颜色丢失。
  */
@@ -547,7 +571,7 @@ fun buildEditorTransformation(
     currentMatchIndex: Int = -1,
     currentMatchColor: Color = searchColor,
     restLineIndent: TextUnit = 0.sp,
-): VisualTransformation {
+): EditorVisualTransformation {
     val highlight = HighlightTransformation(lang?.let { SyntaxHighlighter(it, palette) })
     val withSearch = SearchHighlightTransformation(
         matches = matches,
@@ -565,7 +589,7 @@ fun buildEditorTransformation(
     } else {
         withSearch
     }
-    return if (folded.isEmpty()) {
+    val chain: VisualTransformation = if (folded.isEmpty()) {
         base
     } else {
         FoldTransformation(
@@ -576,4 +600,5 @@ fun buildEditorTransformation(
             restLineIndent = restLineIndent,
         )
     }
+    return EditorVisualTransformation(chain)
 }

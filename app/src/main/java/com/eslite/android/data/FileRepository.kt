@@ -63,13 +63,18 @@ class FileRepository {
 
     fun exists(path: String): Boolean = File(path).exists()
 
-    /** 列出目录下所有条目，目录在前，按指定字段排序；showHidden=false 时过滤点开头的隐藏文件 */
-    fun list(path: String, sortBy: SortBy, ascending: Boolean, showHidden: Boolean = false): List<FileItem> {
+    /** 列出目录下所有条目，按指定字段排序；showHidden=false 时过滤点开头的隐藏文件 */
+    fun list(
+        path: String,
+        sortBy: SortBy,
+        ascending: Boolean,
+        showHidden: Boolean = false,
+        foldersFirst: Boolean = true,
+    ): List<FileItem> {
         val dir = File(path)
         var files = dir.listFiles()?.map { FileItem.from(it) } ?: emptyList()
         if (!showHidden) files = files.filterNot { it.isHidden }
-        val cmp = comparatorFor(sortBy, ascending)
-        return files.sortedWith(compareBy<FileItem> { !it.isDirectory }.then(cmp))
+        return FileSorter.sort(files, sortBy, ascending, foldersFirst)
     }
 
     /** 按分类递归聚合内部存储中的所有文件（如所有图片），上限 500 条 */
@@ -78,6 +83,7 @@ class FileRepository {
         sortBy: SortBy,
         ascending: Boolean,
         showHidden: Boolean = false,
+        foldersFirst: Boolean = true,
     ): List<FileItem> {
         val result = mutableListOf<FileItem>()
         fun walk(dir: File) {
@@ -92,17 +98,7 @@ class FileRepository {
             }
         }
         walk(storageRoot())
-        return result.sortedWith(comparatorFor(sortBy, ascending))
-    }
-
-    private fun comparatorFor(sortBy: SortBy, ascending: Boolean): Comparator<FileItem> {
-        val base = when (sortBy) {
-            SortBy.NAME -> compareBy<FileItem> { it.name.lowercase() }
-            SortBy.SIZE -> compareBy<FileItem> { it.size }
-            SortBy.MODIFIED -> compareBy<FileItem> { it.lastModified }
-            SortBy.TYPE -> compareBy<FileItem> { it.category.name }
-        }
-        return if (ascending) base else base.reversed()
+        return FileSorter.sort(result, sortBy, ascending, foldersFirst)
     }
 
     /** 上级路径；已到存储根返回 null（此时应按系统返回键退出应用） */

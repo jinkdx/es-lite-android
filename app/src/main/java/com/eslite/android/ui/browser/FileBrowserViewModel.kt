@@ -7,6 +7,7 @@ import com.eslite.android.data.FileCategory
 import com.eslite.android.data.FileDetails
 import com.eslite.android.data.FileItem
 import com.eslite.android.data.FileRepository
+import com.eslite.android.data.FileSorter
 import com.eslite.android.data.JunkScanResult
 import com.eslite.android.data.OpResult
 import com.eslite.android.data.SortBy
@@ -79,6 +80,7 @@ data class FileBrowserUiState(
     val items: List<FileItem> = emptyList(),
     val sortBy: SortBy = SortBy.NAME,
     val ascending: Boolean = true,
+    val foldersFirst: Boolean = true,
     val viewMode: ViewMode = ViewMode.LIST,
     val isLoading: Boolean = false,
     val error: String? = null,
@@ -136,7 +138,13 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     val pickFinishEvent: SharedFlow<List<String>> = _pickFinishEvent.asSharedFlow()
 
     init {
+        val savedSort = runCatching {
+            SortBy.valueOf(prefs.getString(KEY_SORT_BY, SortBy.NAME.name) ?: SortBy.NAME.name)
+        }.getOrDefault(SortBy.NAME)
         _uiState.value = _uiState.value.copy(
+            sortBy = savedSort,
+            ascending = prefs.getBoolean(KEY_SORT_ASCENDING, true),
+            foldersFirst = prefs.getBoolean(KEY_FOLDERS_FIRST, true),
             showHidden = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
             showLineNumbers = prefs.getBoolean(KEY_SHOW_LINE_NUMBERS, true),
             wrapLines = prefs.getBoolean(KEY_WRAP_LINES, false),
@@ -146,6 +154,9 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     companion object {
+        private const val KEY_SORT_BY = "sort_by"
+        private const val KEY_SORT_ASCENDING = "sort_ascending"
+        private const val KEY_FOLDERS_FIRST = "folders_first"
         private const val KEY_SHOW_HIDDEN = "show_hidden"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_SHOW_LINE_NUMBERS = "show_line_numbers"
@@ -274,12 +285,22 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setSortBy(sortBy: SortBy) {
+        prefs.edit().putString(KEY_SORT_BY, sortBy.name).apply()
         _uiState.value = _uiState.value.copy(sortBy = sortBy)
         reloadCurrentView()
     }
 
     fun toggleSortDirection() {
-        _uiState.value = _uiState.value.copy(ascending = !_uiState.value.ascending)
+        val next = !_uiState.value.ascending
+        prefs.edit().putBoolean(KEY_SORT_ASCENDING, next).apply()
+        _uiState.value = _uiState.value.copy(ascending = next)
+        reloadCurrentView()
+    }
+
+    fun toggleFoldersFirst() {
+        val next = !_uiState.value.foldersFirst
+        prefs.edit().putBoolean(KEY_FOLDERS_FIRST, next).apply()
+        _uiState.value = _uiState.value.copy(foldersFirst = next)
         reloadCurrentView()
     }
 
@@ -313,7 +334,8 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     } else null
                 }
-                _uiState.value = _uiState.value.copy(items = valid, isLoading = false, error = null)
+                val sorted = FileSorter.sort(valid, state.sortBy, state.ascending, state.foldersFirst)
+                _uiState.value = _uiState.value.copy(items = sorted, isLoading = false, error = null)
                 return@launch
             }
             _uiState.value = state.copy(isLoading = true, error = null)
@@ -321,9 +343,9 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
                 runCatching {
                     val cat = state.categoryMode
                     if (cat != null) {
-                        repo.listByCategory(cat, state.sortBy, state.ascending, state.showHidden)
+                        repo.listByCategory(cat, state.sortBy, state.ascending, state.showHidden, state.foldersFirst)
                     } else {
-                        repo.list(state.currentPath, state.sortBy, state.ascending, state.showHidden)
+                        repo.list(state.currentPath, state.sortBy, state.ascending, state.showHidden, state.foldersFirst)
                     }
                 }
             }
@@ -692,9 +714,11 @@ class FileBrowserViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.value = _uiState.value.copy(isLoading = true)
             val result = withContext(Dispatchers.IO) { repo.search(query, path, hidden) }
             when (result) {
-                is OpResult.Success -> _uiState.value = _uiState.value.copy(
-                    searchResults = result.data, isLoading = false,
-                )
+                is OpResult.Success -> {
+                    val s = _uiState.value
+                    val sorted = FileSorter.sort(result.data, s.sortBy, s.ascending, s.foldersFirst)
+                    _uiState.value = _uiState.value.copy(searchResults = sorted, isLoading = false)
+                }
                 is OpResult.Failure -> {
                     _uiState.value = _uiState.value.copy(isLoading = false)
                     notify(result.message, isError = true)

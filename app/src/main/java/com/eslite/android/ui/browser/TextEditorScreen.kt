@@ -39,6 +39,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,14 @@ private fun lineStartOf(text: String, line: Int): Int {
     return text.length
 }
 
+/** 一次布局的快照：把布局结果、当时的偏移映射和原文绑定，避免不同帧错位导致光标坐标越界 */
+private data class CaretLayoutSnapshot(
+    val layout: TextLayoutResult,
+    val mapping: OffsetMapping,
+    val originalText: String,
+    val transformedLength: Int,
+)
+
 /** 文本/代码编辑器：语法高亮 + 行号/换行开关 + 查找替换 + 代码折叠 + 保存 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,9 +110,11 @@ fun TextEditorScreen(
 
     // 使用 TextFieldValue 以控制光标（查找跳转、点击折叠占位行展开、只读模式光标位置）
     var fieldValue by remember(state.path) { mutableStateOf(TextFieldValue(state.content)) }
-    var textLayout by remember(state.path) { mutableStateOf<TextLayoutResult?>(null) }
+    var caretSnapshot by remember(state.path) { mutableStateOf<CaretLayoutSnapshot?>(null) }
     LaunchedEffect(state.content) {
         if (fieldValue.text != state.content) {
+            // 文本换帧后旧布局与旧映射立即作废，等待新一帧 onTextLayout 再绘制光标
+            caretSnapshot = null
             fieldValue = fieldValue.copy(
                 text = state.content,
                 selection = TextRange(
@@ -198,10 +209,6 @@ fun TextEditorScreen(
         )
     }
     val langLabel = langDef?.label ?: "纯文本"
-    // 只读模式下用于把原始光标偏移映射到变换后文本坐标，以便自绘光标
-    val readOnlyTransformed = remember(fieldValue.text, transformation, editMode) {
-        if (editMode) null else transformation.filter(AnnotatedString(fieldValue.text))
-    }
 
     // 顶栏实时显示光标所在行列，只读模式也能明确看到当前位置
     val caretOffset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
@@ -517,7 +524,18 @@ fun TextEditorScreen(
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             visualTransformation = transformation,
-                            onTextLayout = { textLayout = it },
+                            onTextLayout = { result ->
+                                // 捕获与本次布局同源的映射和原文；只对同一次文本快照绘制光标
+                                val mapping = transformation.mappingFor(fieldValue.text)
+                                caretSnapshot = if (mapping != null) {
+                                    CaretLayoutSnapshot(
+                                        layout = result,
+                                        mapping = mapping,
+                                        originalText = fieldValue.text,
+                                        transformedLength = result.layoutInput.text.length,
+                                    )
+                                } else null
+                            },
                             decorationBox = { innerTextField ->
                                 Box {
                                     if (state.content.isEmpty()) {
@@ -528,16 +546,16 @@ fun TextEditorScreen(
                                         )
                                     }
                                     innerTextField()
-                                    // 只读模式不绘制光标，按变换后坐标自绘光标以指示当前位置
-                                    val layout = textLayout
-                                    val tr = readOnlyTransformed
-                                    if (layout != null && tr != null &&
-                                        tr.text.text.isNotEmpty() && fieldValue.selection.collapsed
+                                    // 只读模式不绘制系统光标，按变换后坐标自绘光标以指示当前位置
+                                    val snap = caretSnapshot
+                                    if (!editMode && snap != null &&
+                                        snap.originalText == fieldValue.text &&
+                                        snap.transformedLength > 0 && fieldValue.selection.collapsed
                                     ) {
-                                        val cursor = tr.offsetMapping.originalToTransformed(
+                                        val cursor = snap.mapping.originalToTransformed(
                                             fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-                                        ).coerceIn(0, tr.text.text.length)
-                                        val rect = layout.getCursorRect(cursor)
+                                        ).coerceIn(0, snap.transformedLength)
+                                        val rect = snap.layout.getCursorRect(cursor)
                                         val cursorColor = MaterialTheme.colorScheme.primary
                                         Canvas(Modifier.matchParentSize()) {
                                             drawLine(

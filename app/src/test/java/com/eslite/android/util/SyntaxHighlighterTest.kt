@@ -215,4 +215,20 @@ class SyntaxHighlighterTest {
         assertEquals("可见行的关键字应保留语法高亮", palette.keyword, colorAt(out, out.text.indexOf("fun")))
         assertEquals("可见行的数字应保留语法高亮", palette.number, colorAt(out, out.text.indexOf("42")))
     }
+
+    @Test
+    fun editorChainExposesMappingOnlyForCurrentText() {
+        val t = chain(showLineNumbers = true)
+        assertNull("布局未发生时不应提供映射", t.mappingFor("val x = 1"))
+        val src = "val x = 1\nval y = 2"
+        val out = t.filter(AnnotatedString(src))
+        assertSame("应复用本次布局的偏移映射", out.offsetMapping, t.mappingFor(src))
+        assertNull("文本换帧后旧映射必须失效", t.mappingFor("$src\nval z = 3"))
+        val mapping = t.mappingFor(src)!!
+        assertEquals(
+            "光标映射应与变换后文本一致",
+            out.text.text.indexOf("val y"),
+            mapping.originalToTransformed(src.indexOf("val y")),
+        )
+    }
 }

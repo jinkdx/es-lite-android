@@ -53,7 +53,8 @@ fun FileBrowserScreen(
     onPickConfirm: (List<String>) -> Unit = {},
     onPickCancel: () -> Unit = {},
 ) {
-    var showSortMenu by remember { mutableStateOf(false) }
+    var showSortMenuTop by remember { mutableStateOf(false) }
+    var showSortMenuBar by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var nameInput by remember { mutableStateOf("") }
@@ -250,10 +251,10 @@ fun FileBrowserScreen(
                             Icon(Icons.Filled.Refresh, contentDescription = "刷新")
                         }
                         Box {
-                            IconButton(onClick = { showSortMenu = true }) {
+                            IconButton(onClick = { showSortMenuTop = true }) {
                                 Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
                             }
-                            SortMenu(showSortMenu, state, vm, onDismiss = { showSortMenu = false })
+                            SortMenu(showSortMenuTop, state, vm, onDismiss = { showSortMenuTop = false })
                         }
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
@@ -350,6 +351,54 @@ fun FileBrowserScreen(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            // 排序状态栏：明确显示当前排序字段、方向与目录优先，点击即可切换排序
+            val displayItems = if (state.isSearching) state.searchResults else state.items
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clickable { showSortMenuBar = true }
+                            .clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = "排序方式",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "${state.sortBy.label} ${if (state.ascending) "↑" else "↓"}${if (state.foldersFirst) " · 目录优先" else ""}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    SortMenu(showSortMenuBar, state, vm, onDismiss = { showSortMenuBar = false })
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (state.pickMode) "${displayItems.size} 项 · 选完点右上确定"
+                    else "${displayItems.size} 个项目${if (state.selectionMode) " · 长按可多选" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
             when {
                 state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -362,7 +411,6 @@ fun FileBrowserScreen(
                     }
                 }
                 else -> {
-                    val displayItems = if (state.isSearching) state.searchResults else state.items
                     if (displayItems.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -380,15 +428,6 @@ fun FileBrowserScreen(
                             }
                         }
                     } else {
-                        Text(
-                            if (state.pickMode)
-                                "${displayItems.size} 个项目 · 点选文件，点文件夹可进入，选完点右上确定"
-                            else
-                                "${displayItems.size} 个项目${if (state.selectionMode) " · 长按可多选" else ""}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
                         FileList(
                             items = displayItems,
                             viewMode = state.viewMode,
@@ -482,6 +521,13 @@ private fun SortMenu(
             text = { Text(if (state.ascending) "升序 ↑" else "降序 ↓") },
             onClick = { vm.toggleSortDirection(); onDismiss() },
             leadingIcon = { Icon(Icons.Filled.SwapVert, contentDescription = null) },
+        )
+        DropdownMenuItem(
+            text = { Text("目录优先") },
+            onClick = { vm.toggleFoldersFirst(); onDismiss() },
+            leadingIcon = {
+                Checkbox(checked = state.foldersFirst, onCheckedChange = null)
+            },
         )
     }
 }
