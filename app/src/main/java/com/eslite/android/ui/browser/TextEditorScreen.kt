@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -23,7 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -31,15 +35,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.eslite.android.util.FoldRegion
-import com.eslite.android.util.FoldTransformation
 import com.eslite.android.util.HighlightPalette
-import com.eslite.android.util.HighlightTransformation
 import com.eslite.android.util.Languages
-import com.eslite.android.util.LineNumberTransformation
-import com.eslite.android.util.SearchHighlightTransformation
 import com.eslite.android.util.SearchOptions
-import com.eslite.android.util.SyntaxHighlighter
 import com.eslite.android.util.TextMatch
+import com.eslite.android.util.buildEditorTransformation
 import com.eslite.android.util.computeFoldRegions
 import com.eslite.android.util.findMatches
 import com.eslite.android.util.replaceAllMatches
@@ -109,7 +109,13 @@ fun TextEditorScreen(
     var caseSensitive by remember(state.path) { mutableStateOf(false) }
     var wholeWord by remember(state.path) { mutableStateOf(false) }
     var matchIndex by remember(state.path) { mutableStateOf(0) }
-    val focusRequester = remember { FocusRequester() }
+    val searchFocusRequester = remember { FocusRequester() }
+    val editorFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // 仅打开搜索栏时聚焦输入框，跳转匹配项时不再抢焦点/弹键盘
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) searchFocusRequester.requestFocus()
+    }
 
     val options = SearchOptions(query, caseSensitive, wholeWord)
     val matches: List<TextMatch> = remember(state.content, options) {
@@ -128,8 +134,8 @@ fun TextEditorScreen(
         foldedStarts.mapNotNull { byStart[it] }
     }
 
-    val searchColor = if (darkTheme) androidx.compose.ui.graphics.Color(0x77FFB300)
-    else androidx.compose.ui.graphics.Color(0x66FFD54F)
+    val searchColor = if (darkTheme) Color(0x44FFB300) else Color(0x44FFD54F)
+    val currentSearchColor = if (darkTheme) Color(0x99FFB300) else Color(0x99FFA000)
     val placeholderStyle = SpanStyle(
         color = MaterialTheme.colorScheme.primary,
         fontFamily = FontFamily.Monospace,
@@ -139,30 +145,38 @@ fun TextEditorScreen(
     // 变换链：语法高亮 → 搜索命中 → 行号 → 折叠
     val transformation = remember(
         langDef, palette, gutterColor, showLineNumbers,
-        matches, searchColor, activeFolded, placeholderStyle,
+        matches, safeMatchIndex, searchColor, currentSearchColor,
+        activeFolded, placeholderStyle,
     ) {
-        val highlight = HighlightTransformation(langDef?.let { SyntaxHighlighter(it, palette) })
-        val withSearch = SearchHighlightTransformation(matches, searchColor)
-        val base = if (showLineNumbers) {
-            LineNumberTransformation(upstream = withSearch, gutterColor = gutterColor)
-        } else {
-            withSearch
-        }
-        if (activeFolded.isEmpty()) {
-            base
-        } else {
-            FoldTransformation(
-                upstream = base,
-                folded = activeFolded,
-                placeholderStyle = placeholderStyle,
-                includeLineNumbers = showLineNumbers,
-            )
-        }
+        buildEditorTransformation(
+            lang = langDef,
+            palette = palette,
+            matches = matches,
+            searchColor = searchColor,
+            currentMatchColor = currentSearchColor,
+            currentMatchIndex = safeMatchIndex,
+            gutterColor = gutterColor,
+            showLineNumbers = showLineNumbers,
+            folded = activeFolded,
+            placeholderStyle = placeholderStyle,
+        )
     }
     val langLabel = langDef?.label ?: "纯文本"
 
     var showMenu by remember { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
+    val verticalScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val lineHeightPx = with(density) { MaterialTheme.typography.bodyMedium.lineHeight.toPx() }
+    val contentPaddingPx = with(density) { 14.dp.toPx() }
+
+    // 搜索时把当前匹配行滚入可视区（不依赖聚焦正文，避免弹键盘）
+    LaunchedEffect(safeMatchIndex, matches) {
+        if (!searchOpen || matches.isEmpty()) return@LaunchedEffect
+        val targetLine = lineIndexOf(state.content, matches[safeMatchIndex].start)
+        val targetY = (targetLine * lineHeightPx + contentPaddingPx).toInt().coerceAtLeast(0)
+        verticalScroll.animateScrollTo(targetY)
+    }
 
     fun jumpToMatch(delta: Int) {
         if (matches.isEmpty()) return
@@ -170,7 +184,8 @@ fun TextEditorScreen(
         matchIndex = next
         val m = matches[next]
         fieldValue = fieldValue.copy(selection = TextRange(m.start, m.end))
-        focusRequester.requestFocus()
+        // 收起输入法，不请求编辑器焦点：用更醒目的命中底色指示当前项
+        keyboardController?.hide()
     }
 
     fun replaceCurrent() {
@@ -224,10 +239,7 @@ fun TextEditorScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
-                            searchOpen = !searchOpen
-                            if (searchOpen) focusRequester.requestFocus()
-                        }) {
+                        IconButton(onClick = { searchOpen = !searchOpen }) {
                             Icon(Icons.Filled.Search, contentDescription = "查找替换")
                         }
                         IconButton(onClick = onSave, enabled = !state.isLoading && state.isDirty) {
@@ -259,7 +271,6 @@ fun TextEditorScreen(
                                     onClick = {
                                         searchOpen = true
                                         showMenu = false
-                                        focusRequester.requestFocus()
                                     },
                                 )
                                 HorizontalDivider()
@@ -307,7 +318,7 @@ fun TextEditorScreen(
                                     value = query,
                                     onValueChange = { query = it },
                                     placeholder = { Text("查找", style = MaterialTheme.typography.bodySmall) },
-                                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                                    modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodySmall,
                                 )
@@ -388,49 +399,50 @@ fun TextEditorScreen(
                 tonalElevation = 1.dp,
                 shape = MaterialTheme.shapes.medium,
             ) {
-                // wrapLines=false 时放进横向滚动容器并给无界宽度约束，使长行不换行、可左右滚动
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (!wrapLines) Modifier.horizontalScroll(horizontalScroll) else Modifier),
-                ) {
-                    BasicTextField(
-                        value = fieldValue,
-                        onValueChange = { next ->
-                            // 点击折叠占位行时，光标映射到标题行首 → 自动展开该块
-                            val cursorLine = lineIndexOf(next.text, next.selection.start)
-                            val hit = activeFolded.firstOrNull { it.startLine == cursorLine }
-                            if (hit != null) {
-                                foldedStarts = foldedStarts - hit.startLine
-                                fieldValue = next.copy(
-                                    selection = TextRange(lineStartOf(next.text, hit.startLine))
-                                )
-                                return@BasicTextField
-                            }
-                            fieldValue = next
-                            if (next.text != state.content) onContentChange(next.text)
-                        },
-                        modifier = Modifier
-                            .then(if (wrapLines) Modifier.fillMaxSize() else Modifier.fillMaxHeight())
-                            .padding(14.dp)
-                            .focusRequester(focusRequester),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
+                // 外层纵向滚动支持长文本；wrapLines=false 时内层横向滚动并给无界宽度，长行不换行
+                Box(Modifier.fillMaxSize().verticalScroll(verticalScroll)) {
+                    Box(
+                        modifier = Modifier.then(
+                            if (!wrapLines) Modifier.horizontalScroll(horizontalScroll) else Modifier
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        visualTransformation = transformation,
-                        decorationBox = { innerTextField ->
-                            if (state.content.isEmpty()) {
-                                Text(
-                                    "文件内容",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            innerTextField()
-                        },
-                    )
+                    ) {
+                        BasicTextField(
+                            value = fieldValue,
+                            onValueChange = { next ->
+                                // 点击折叠占位行时，光标映射到标题行首 → 自动展开该块
+                                val cursorLine = lineIndexOf(next.text, next.selection.start)
+                                val hit = activeFolded.firstOrNull { it.startLine == cursorLine }
+                                if (hit != null) {
+                                    foldedStarts = foldedStarts - hit.startLine
+                                    fieldValue = next.copy(
+                                        selection = TextRange(lineStartOf(next.text, hit.startLine))
+                                    )
+                                    return@BasicTextField
+                                }
+                                fieldValue = next
+                                if (next.text != state.content) onContentChange(next.text)
+                            },
+                            modifier = Modifier
+                                .padding(14.dp)
+                                .focusRequester(editorFocusRequester),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            visualTransformation = transformation,
+                            decorationBox = { innerTextField ->
+                                if (state.content.isEmpty()) {
+                                    Text(
+                                        "文件内容",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                innerTextField()
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.eslite.android.util
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -119,5 +120,77 @@ class SyntaxHighlighterTest {
         val line2Start = original.text.indexOf("val b")
         val mapped = transformed.offsetMapping.originalToTransformed(line2Start)
         assertEquals(line2Start, transformed.offsetMapping.transformedToOriginal(mapped))
+    }
+
+    /** 找出索引处第一个带颜色的样式（搜索背景样式不带 color，需跳过） */
+    private fun colorAt(out: AnnotatedString, index: Int): Color? =
+        out.spanStyles.firstOrNull { index in it.start until it.end && it.item.color != Color.Unspecified }
+            ?.item?.color
+
+    private fun backgroundAt(out: AnnotatedString, index: Int): Color? =
+        out.spanStyles.firstOrNull { index in it.start until it.end && it.item.background != Color.Unspecified }
+            ?.item?.background
+
+    private fun hasBackgroundAt(out: AnnotatedString, index: Int): Boolean =
+        backgroundAt(out, index) != null
+
+    private fun chain(
+        matches: List<TextMatch> = emptyList(),
+        currentMatchIndex: Int = -1,
+        showLineNumbers: Boolean = true,
+        folded: List<FoldRegion> = emptyList(),
+    ) = buildEditorTransformation(
+        lang = Languages.KOTLIN,
+        palette = palette,
+        matches = matches,
+        searchColor = Color(0x44FFD54F),
+        currentMatchColor = Color(0x99FFA000),
+        currentMatchIndex = currentMatchIndex,
+        gutterColor = Color.Gray,
+        showLineNumbers = showLineNumbers,
+        folded = folded,
+        placeholderStyle = SpanStyle(color = Color.Blue),
+    )
+
+    @Test
+    fun editorChainKeepsSyntaxColorsWithSearchAndLineNumbers() {
+        val src = "fun main() {\n  val x = 42\n}"
+        val matches = findMatches(src, SearchOptions("val"))
+        val out = chain(matches = matches, currentMatchIndex = 0).filter(AnnotatedString(src)).text
+
+        assertTrue("应显示行号", out.text.startsWith("1 │ "))
+        val funIdx = out.text.indexOf("fun")
+        val valIdx = out.text.indexOf("val")
+        val numIdx = out.text.indexOf("42")
+        assertEquals("关键字 fun 应保留语法高亮", palette.keyword, colorAt(out, funIdx))
+        assertEquals("关键字 val 应保留语法高亮", palette.keyword, colorAt(out, valIdx))
+        assertEquals("数字 42 应保留语法高亮", palette.number, colorAt(out, numIdx))
+        assertTrue("搜索命中 val 应带背景高亮", hasBackgroundAt(out, valIdx))
+    }
+
+    @Test
+    fun editorChainMarksCurrentMatchDifferently() {
+        val src = "val a = 1\nval b = 2"
+        val matches = findMatches(src, SearchOptions("val"))
+        val out = chain(matches = matches, currentMatchIndex = 1, showLineNumbers = false)
+            .filter(AnnotatedString(src)).text
+        val firstBg = backgroundAt(out, 0)
+        val secondIdx = out.text.lastIndexOf("val")
+        val secondBg = backgroundAt(out, secondIdx)
+        assertNotEquals("当前命中应有区别于其他命中的背景色", firstBg, secondBg)
+    }
+
+    @Test
+    fun editorChainKeepsSyntaxColorsWhenFolded() {
+        val src = "fun main() {\n  val x = 42\n}\nfun other() {\n  val y = 7\n}"
+        val folded = computeFoldRegions(src, "kt")
+        assertEquals(listOf(FoldRegion(0, 2), FoldRegion(3, 5)), folded)
+        val out = chain(folded = listOf(FoldRegion(3, 5)))
+            .filter(AnnotatedString(src)).text
+
+        assertTrue("应显示折叠占位行", out.text.contains("⋯ 2 行 ⋯"))
+        assertTrue("应保留原始行号", out.text.contains("4 │"))
+        assertEquals("可见行的关键字应保留语法高亮", palette.keyword, colorAt(out, out.text.indexOf("fun")))
+        assertEquals("可见行的数字应保留语法高亮", palette.number, colorAt(out, out.text.indexOf("42")))
     }
 }

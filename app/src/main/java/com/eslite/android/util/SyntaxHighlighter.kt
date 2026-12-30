@@ -517,3 +517,44 @@ class LineNumberTransformation(
         return lo
     }
 }
+
+/**
+ * 编辑器统一视觉变换链：语法高亮 → 搜索命中 → 行号 → 折叠。
+ * 语法高亮必须在链首，后续转换器均保留上游 spanStyles，避免颜色丢失。
+ */
+fun buildEditorTransformation(
+    lang: LangDef?,
+    palette: HighlightPalette,
+    matches: List<TextMatch>,
+    searchColor: Color,
+    gutterColor: Color,
+    showLineNumbers: Boolean,
+    folded: List<FoldRegion>,
+    placeholderStyle: SpanStyle,
+    currentMatchIndex: Int = -1,
+    currentMatchColor: Color = searchColor,
+): VisualTransformation {
+    val highlight = HighlightTransformation(lang?.let { SyntaxHighlighter(it, palette) })
+    val withSearch = SearchHighlightTransformation(
+        matches = matches,
+        color = searchColor,
+        upstream = highlight,
+        currentMatchIndex = currentMatchIndex,
+        currentColor = currentMatchColor,
+    )
+    val base: VisualTransformation = if (showLineNumbers) {
+        LineNumberTransformation(upstream = withSearch, gutterColor = gutterColor)
+    } else {
+        withSearch
+    }
+    return if (folded.isEmpty()) {
+        base
+    } else {
+        FoldTransformation(
+            upstream = base,
+            folded = folded,
+            placeholderStyle = placeholderStyle,
+            includeLineNumbers = showLineNumbers,
+        )
+    }
+}

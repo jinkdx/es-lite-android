@@ -1,12 +1,25 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.18.1",
+    code: 1801,
+    date: "2026-12-30",
+    file: "apks/ES-Lite-v0.18.1.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "修复代码高亮消失：v0.18.0 变换链漏接语法高亮转换器，现已统一为「语法高亮 → 搜索命中 → 行号 → 折叠」并保留全部着色",
+      "修复查找跳转唤起输入法遮挡内容：跳转不再抢正文焦点并自动收起键盘，当前命中用更醒目底色标识",
+      "搜索跳转时自动将当前匹配行滚入可视区，并支持长文本纵向滚动"
+    ]
+  },
+  {
     version: "0.18.0",
     code: 1800,
     date: "2026-12-30",
     file: "apks/ES-Lite-v0.18.0.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "文本编辑器新增查找/替换：实时高亮命中、上一处/下一处跳转、区分大小写与全词匹配、替换当前/全部替换",
       "新增代码折叠：花括号（Kotlin/Java/JS/JSON/C/Go 等）与缩进块（Python/YAML），保留原始行号，点击占位行即展开",

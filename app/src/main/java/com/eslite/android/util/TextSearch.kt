@@ -67,17 +67,23 @@ internal fun replaceAllMatches(text: String, matches: List<TextMatch>, replaceme
 class SearchHighlightTransformation(
     private val matches: List<TextMatch>,
     private val color: Color,
+    private val upstream: VisualTransformation? = null,
+    private val currentMatchIndex: Int = -1,
+    private val currentColor: Color = color,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        if (matches.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
-        val builder = AnnotatedString.Builder(text)
+        val up = upstream?.filter(text) ?: TransformedText(text, OffsetMapping.Identity)
+        if (matches.isEmpty()) return up
+        val builder = AnnotatedString.Builder(up.text)
         val style = SpanStyle(background = color)
-        val limit = text.length
-        for (m in matches) {
+        val currentStyle = SpanStyle(background = currentColor)
+        val limit = up.text.length
+        for (i in matches.indices) {
+            val m = matches[i]
             if (m.start >= 0 && m.end <= limit && m.start < m.end) {
-                builder.addStyle(style, m.start, m.end)
+                builder.addStyle(if (i == currentMatchIndex) currentStyle else style, m.start, m.end)
             }
         }
-        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+        return TransformedText(builder.toAnnotatedString(), up.offsetMapping)
     }
 }
