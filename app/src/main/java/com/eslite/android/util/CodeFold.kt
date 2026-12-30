@@ -1,10 +1,14 @@
 package com.eslite.android.util
 
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 
 /**
  * 代码折叠：按花括号 / 缩进识别可折叠块，并在视觉层隐藏折叠行。
@@ -149,14 +153,16 @@ private class FoldSegment(
 /**
  * 折叠视觉变换：
  * - upstream 应已生成行号与语法高亮（行数与原文一致）
- * - 折叠块首行替换为「⋯ N 行 ⋯」占位（保留原行号），其余行隐藏
+ * - 折叠块首行替换为「▶ ⋯ N 行 ⋯」占位（保留原行号），其余行隐藏
  * - 光标落在占位行时映射回标题行行首，UI 据此自动展开
+ * - 续行缩进由 restLineIndent 透传，避免自动换行时与行号栏重叠
  */
 class FoldTransformation(
     private val upstream: VisualTransformation,
     private val folded: List<FoldRegion>,
     private val placeholderStyle: SpanStyle,
     private val includeLineNumbers: Boolean = true,
+    private val restLineIndent: TextUnit = 0.sp,
 ) : VisualTransformation {
 
     override fun filter(text: AnnotatedString): TransformedText {
@@ -195,9 +201,9 @@ class FoldTransformation(
                 region != null -> {
                     val hidden = minOf(region.endLine, lineCount - 1) - li
                     val label = if (includeLineNumbers) {
-                        "${(li + 1).toString().padStart(width)} │ ⋯ $hidden 行 ⋯"
+                        "${(li + 1).toString().padStart(width)} │ ▶ ⋯ $hidden 行 ⋯"
                     } else {
-                        "⋯ $hidden 行 ⋯"
+                        "▶ ⋯ $hidden 行 ⋯"
                     }
                     val dStart = builder.length
                     builder.append(label)
@@ -243,6 +249,15 @@ class FoldTransformation(
                     )
                 }
             }
+        }
+
+        // 折叠重建文本会丢弃上游 paragraphStyles，需重新施加续行缩进
+        if (restLineIndent.value > 0f && builder.length > 0) {
+            builder.addStyle(
+                ParagraphStyle(textIndent = TextIndent(firstLine = 0.sp, restLine = restLineIndent)),
+                0,
+                builder.length,
+            )
         }
 
         val displayLen = builder.length

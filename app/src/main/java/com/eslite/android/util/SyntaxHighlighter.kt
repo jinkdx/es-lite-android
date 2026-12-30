@@ -3,11 +3,15 @@ package com.eslite.android.util
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 
 /**
  * 轻量语法高亮：手写单遍词法扫描器，零第三方依赖。
@@ -427,6 +431,7 @@ class HighlightTransformation(
 class LineNumberTransformation(
     private val upstream: VisualTransformation? = null,
     private val gutterColor: Color = Color.Gray,
+    private val restLineIndent: TextUnit = 0.sp,
 ) : VisualTransformation {
     private val gutterStyle = SpanStyle(color = gutterColor, fontFamily = FontFamily.Monospace)
 
@@ -464,6 +469,14 @@ class LineNumberTransformation(
                 }
             }
             if (li < last) builder.append('\n')
+        }
+        // 软换行的续行缩进一个行号栏宽度，避免长行内容与左侧行号重叠
+        if (restLineIndent.value > 0f && builder.length > 0) {
+            builder.addStyle(
+                ParagraphStyle(textIndent = TextIndent(firstLine = 0.sp, restLine = restLineIndent)),
+                0,
+                builder.length,
+            )
         }
 
         val output = builder.toAnnotatedString()
@@ -533,6 +546,7 @@ fun buildEditorTransformation(
     placeholderStyle: SpanStyle,
     currentMatchIndex: Int = -1,
     currentMatchColor: Color = searchColor,
+    restLineIndent: TextUnit = 0.sp,
 ): VisualTransformation {
     val highlight = HighlightTransformation(lang?.let { SyntaxHighlighter(it, palette) })
     val withSearch = SearchHighlightTransformation(
@@ -543,7 +557,11 @@ fun buildEditorTransformation(
         currentColor = currentMatchColor,
     )
     val base: VisualTransformation = if (showLineNumbers) {
-        LineNumberTransformation(upstream = withSearch, gutterColor = gutterColor)
+        LineNumberTransformation(
+            upstream = withSearch,
+            gutterColor = gutterColor,
+            restLineIndent = restLineIndent,
+        )
     } else {
         withSearch
     }
@@ -555,6 +573,7 @@ fun buildEditorTransformation(
             folded = folded,
             placeholderStyle = placeholderStyle,
             includeLineNumbers = showLineNumbers,
+            restLineIndent = restLineIndent,
         )
     }
 }

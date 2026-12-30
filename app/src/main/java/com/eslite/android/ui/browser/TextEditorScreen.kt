@@ -10,6 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -27,13 +29,18 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eslite.android.util.FoldRegion
 import com.eslite.android.util.HighlightPalette
 import com.eslite.android.util.Languages
@@ -112,9 +119,19 @@ fun TextEditorScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val editorFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    // 仅打开搜索栏时聚焦输入框，跳转匹配项时不再抢焦点/弹键盘
+    val focusManager = LocalFocusManager.current
+    // 默认只读，不唤起输入法；点击「编辑」后才进入可编辑并聚焦正文
+    var editMode by remember(state.path) { mutableStateOf(false) }
     LaunchedEffect(searchOpen) {
         if (searchOpen) searchFocusRequester.requestFocus()
+    }
+    LaunchedEffect(editMode, state.path) {
+        if (editMode) {
+            editorFocusRequester.requestFocus()
+        } else {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
     }
 
     val options = SearchOptions(query, caseSensitive, wholeWord)
@@ -142,9 +159,21 @@ fun TextEditorScreen(
         fontStyle = FontStyle.Italic,
     )
 
+    // 测量「NN │ 」的实际宽度，作为软换行续行的悬挂缩进，保证行号与正文不重叠
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val editorTextStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+    val lineDigits = maxOf(1, (state.content.count { it == '\n' } + 1).toString().length)
+    val gutterSample = "8".repeat(lineDigits) + " │ "
+    val gutterIndent: TextUnit = with(density) {
+        val widthPx = textMeasurer.measure(AnnotatedString(gutterSample), style = editorTextStyle).size.width
+        (widthPx / density.density).sp
+    }
+    val restLineIndent = if (showLineNumbers && wrapLines) gutterIndent else 0.sp
+
     // 变换链：语法高亮 → 搜索命中 → 行号 → 折叠
     val transformation = remember(
-        langDef, palette, gutterColor, showLineNumbers,
+        langDef, palette, gutterColor, showLineNumbers, restLineIndent,
         matches, safeMatchIndex, searchColor, currentSearchColor,
         activeFolded, placeholderStyle,
     ) {
@@ -157,6 +186,7 @@ fun TextEditorScreen(
             currentMatchIndex = safeMatchIndex,
             gutterColor = gutterColor,
             showLineNumbers = showLineNumbers,
+            restLineIndent = restLineIndent,
             folded = activeFolded,
             placeholderStyle = placeholderStyle,
         )
@@ -166,8 +196,7 @@ fun TextEditorScreen(
     var showMenu by remember { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
     val verticalScroll = rememberScrollState()
-    val density = LocalDensity.current
-    val lineHeightPx = with(density) { MaterialTheme.typography.bodyMedium.lineHeight.toPx() }
+    val lineHeightPx = with(density) { editorTextStyle.lineHeight.toPx() }
     val contentPaddingPx = with(density) { 14.dp.toPx() }
 
     // 搜索时把当前匹配行滚入可视区（不依赖聚焦正文，避免弹键盘）
@@ -225,8 +254,11 @@ fun TextEditorScreen(
                         Column {
                             Text(File(state.path).name, maxLines = 1)
                             Text(
-                                if (state.isDirty) "$langLabel · 有未保存的更改"
-                                else "$langLabel · 已保存",
+                                when {
+                                    state.isDirty -> "$langLabel · 有未保存的更改"
+                                    editMode -> "$langLabel · 编辑中"
+                                    else -> "$langLabel · 只读"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.isDirty) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,6 +271,12 @@ fun TextEditorScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { editMode = !editMode }) {
+                            Icon(
+                                if (editMode) Icons.Filled.Done else Icons.Filled.Edit,
+                                contentDescription = if (editMode) "完成编辑" else "进入编辑模式",
+                            )
+                        }
                         IconButton(onClick = { searchOpen = !searchOpen }) {
                             Icon(Icons.Filled.Search, contentDescription = "查找替换")
                         }
@@ -351,14 +389,16 @@ fun TextEditorScreen(
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { showReplace = !showReplace }) {
-                                    Icon(Icons.Filled.FindReplace, "替换选项")
+                                if (editMode) {
+                                    IconButton(onClick = { showReplace = !showReplace }) {
+                                        Icon(Icons.Filled.FindReplace, "替换选项")
+                                    }
                                 }
                                 IconButton(onClick = { searchOpen = false }) {
                                     Icon(Icons.Filled.Close, "关闭查找")
                                 }
                             }
-                            if (showReplace) {
+                            if (showReplace && editMode) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(
                                         value = replacement,
@@ -408,6 +448,7 @@ fun TextEditorScreen(
                     ) {
                         BasicTextField(
                             value = fieldValue,
+                            readOnly = !editMode,
                             onValueChange = { next ->
                                 // 点击折叠占位行时，光标映射到标题行首 → 自动展开该块
                                 val cursorLine = lineIndexOf(next.text, next.selection.start)

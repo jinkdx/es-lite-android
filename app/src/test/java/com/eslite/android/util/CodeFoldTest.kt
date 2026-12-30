@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,7 +61,7 @@ class CodeFoldTest {
         // 折叠后只剩 2 行：占位行 + 最后一行
         val outLines = result.text.text.split('\n')
         assertEquals(2, outLines.size)
-        assertTrue(outLines[0].contains("⋯ 3 行 ⋯"))
+        assertTrue(outLines[0].contains("▶ ⋯ 3 行 ⋯"))
         assertTrue(outLines[0].startsWith("1 │"))
         assertEquals("5 │ val b = 1", outLines[1])
 
@@ -77,5 +78,23 @@ class CodeFoldTest {
         )
         // 点击折叠占位行任意位置，映射回标题行首
         assertEquals(0, result.offsetMapping.transformedToOriginal(0))
+    }
+
+    @Test
+    fun foldTransformationKeepsRestLineIndent() {
+        val src = "fun a() {\n  x()\n}\nval b = 1"
+        val lineNumbers = LineNumberTransformation(gutterColor = Color.Gray, restLineIndent = 12.sp)
+        val result = FoldTransformation(
+            lineNumbers,
+            listOf(FoldRegion(0, 2)),
+            SpanStyle(color = Color.Blue),
+            includeLineNumbers = true,
+            restLineIndent = 12.sp,
+        ).filter(AnnotatedString(src))
+
+        val indent = result.text.paragraphStyles.firstOrNull()?.item?.textIndent
+        assertNotNull("折叠后应保留续行缩进", indent)
+        assertEquals(12.sp, indent!!.restLine)
+        assertEquals(0.sp, indent.firstLine)
     }
 }

@@ -3,6 +3,7 @@ package com.eslite.android.util
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -120,6 +121,27 @@ class SyntaxHighlighterTest {
         val line2Start = original.text.indexOf("val b")
         val mapped = transformed.offsetMapping.originalToTransformed(line2Start)
         assertEquals(line2Start, transformed.offsetMapping.transformedToOriginal(mapped))
+    }
+
+    @Test
+    fun editorChainAddsRestLineIndentWhenEnabled() {
+        val src = "val a = 1\nval b = 2"
+        val result = buildEditorTransformation(
+            lang = Languages.KOTLIN,
+            palette = palette,
+            matches = emptyList(),
+            searchColor = Color(0x44FFD54F),
+            gutterColor = Color.Gray,
+            showLineNumbers = true,
+            folded = emptyList(),
+            placeholderStyle = SpanStyle(color = Color.Blue),
+            restLineIndent = 14.sp,
+        ).filter(AnnotatedString(src))
+
+        val indent = result.text.paragraphStyles.firstOrNull()?.item?.textIndent
+        assertNotNull("自动换行时应设置续行缩进", indent)
+        assertEquals(14.sp, indent!!.restLine)
+        assertEquals(0.sp, indent.firstLine)
     }
 
     /** 找出索引处第一个带颜色的样式（搜索背景样式不带 color，需跳过） */
