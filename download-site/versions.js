@@ -1,12 +1,23 @@
 /* ES Lite 下载数据 —— 每次发布新版本只需在此追加一条，并把 APK 放入 apks/ 目录 */
 window.ESLITE_VERSIONS = [
   {
+    version: "0.20.1",
+    code: 2001,
+    date: "2026-12-30",
+    file: "apks/ES-Lite-v0.20.1.apk",
+    size: "12.2 MB",
+    latest: true,
+    changelog: [
+      "修复编辑器顶栏标题显示不全：改为两行布局，文件名独占首行全宽（自动省略号），状态行列号与操作图标移至第二行且单行不换行"
+    ]
+  },
+  {
     version: "0.20.0",
     code: 2000,
     date: "2026-12-30",
     file: "apks/ES-Lite-v0.20.0.apk",
     size: "12.2 MB",
-    latest: true,
+    latest: false,
     changelog: [
       "只读模式显示光标位置：自绘光标竖线 + 顶栏实时行列指示（第 N 行, 第 M 列），不弹输入法",
       "支持重命名：文件列表每行新增「更多操作」菜单（重命名/属性/收藏/打开方式/快传分享/删除），编辑器更多菜单也可重命名当前文件并同步路径",

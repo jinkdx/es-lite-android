@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -273,37 +274,55 @@ fun TextEditorScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(File(state.path).name, maxLines = 1)
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Column {
+                        // 第一行：返回 + 文件名独占全宽，避免被右侧图标挤掉
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onClose) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            }
+                            Text(
+                                File(state.path).name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        // 第二行：状态与操作图标各自占据一条，状态不换行
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 statusText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (state.isDirty) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (state.isDirty) Color(0xFFFFCDD2)
+                                else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onClose) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { editMode = !editMode }) {
-                            Icon(
-                                if (editMode) Icons.Filled.Done else Icons.Filled.Edit,
-                                contentDescription = if (editMode) "完成编辑" else "进入编辑模式",
-                            )
-                        }
-                        IconButton(onClick = { searchOpen = !searchOpen }) {
-                            Icon(Icons.Filled.Search, contentDescription = "查找替换")
-                        }
-                        IconButton(onClick = onSave, enabled = !state.isLoading && state.isDirty) {
-                            Icon(Icons.Filled.Save, contentDescription = "保存")
-                        }
-                        Box {
+                            IconButton(onClick = { editMode = !editMode }) {
+                                Icon(
+                                    if (editMode) Icons.Filled.Done else Icons.Filled.Edit,
+                                    contentDescription = if (editMode) "完成编辑" else "进入编辑模式",
+                                )
+                            }
+                            IconButton(onClick = { searchOpen = !searchOpen }) {
+                                Icon(Icons.Filled.Search, contentDescription = "查找替换")
+                            }
+                            IconButton(onClick = onSave, enabled = !state.isLoading && state.isDirty) {
+                                Icon(Icons.Filled.Save, contentDescription = "保存")
+                            }
+                            Box {
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                             }
@@ -370,10 +389,11 @@ fun TextEditorScreen(
                                 )
                             }
                         }
-                    },
-                )
+                    }
+                }
+            }
 
-                if (searchOpen) {
+            if (searchOpen) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
